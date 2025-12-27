@@ -5,6 +5,7 @@ mod handlers;
 mod llm;
 mod models;
 mod services;
+mod ws;
 
 use axum::{
     routing::{get, post},
@@ -18,11 +19,13 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use crate::config::Config;
 use crate::db::Database;
 use crate::llm::create_llm_provider;
+use crate::ws::{SharedWsState, WsState};
 
 pub struct AppState {
     pub db: Database,
     pub config: Config,
     pub llm: Arc<dyn llm::LlmProvider>,
+    pub ws: SharedWsState,
 }
 
 #[tokio::main]
@@ -49,8 +52,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Initialize LLM provider
     let llm = create_llm_provider(&config)?;
 
+    // Initialize WebSocket state
+    let ws_state: SharedWsState = Arc::new(WsState::new());
+
     // Create app state
-    let state = Arc::new(AppState { db, config: config.clone(), llm });
+    let state = Arc::new(AppState {
+        db,
+        config: config.clone(),
+        llm,
+        ws: ws_state,
+    });
 
     // Build router
     let app = Router::new()
@@ -65,6 +76,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/daily/leaderboard", get(handlers::daily::leaderboard))
         // Player routes
         .route("/api/players/:id/stats", get(handlers::player::get_stats))
+        // Token Gauntlet routes
+        .route("/api/gauntlet/status", get(handlers::gauntlet::get_status))
+        .route("/api/gauntlet/submit", post(handlers::gauntlet::submit))
+        .route("/api/gauntlet/leaderboard", get(handlers::gauntlet::leaderboard))
+        .route("/api/gauntlet/history", get(handlers::gauntlet::history))
+        // Blitz Reveal WebSocket
+        .route("/api/blitz/ws", get(ws::blitz::ws_handler))
+        // Adaptive Coach routes
+        .route("/api/coach/profile", get(handlers::coach::get_profile))
+        .route("/api/coach/session", get(handlers::coach::get_session))
+        .route("/api/coach/start", post(handlers::coach::start_session))
+        .route("/api/coach/hint", post(handlers::coach::get_hint))
+        .route("/api/coach/submit", post(handlers::coach::submit_attempt))
+        .route("/api/coach/next", get(handlers::coach::next_puzzle))
+        .route("/api/coach/end", post(handlers::coach::end_session))
+        // Puzzle generation routes
+        .route("/api/puzzles/generate", post(handlers::puzzles::generate_puzzle))
+        .route("/api/puzzles/generate-batch", post(handlers::puzzles::generate_batch))
+        .route("/api/puzzles/:id/test", post(handlers::puzzles::test_puzzle))
+        .route("/api/puzzles/pool-status", get(handlers::puzzles::pool_status))
+        .route("/api/puzzles/save", post(handlers::puzzles::save_generated_puzzle))
         .layer(CorsLayer::new().allow_origin(Any).allow_methods(Any).allow_headers(Any))
         .layer(TraceLayer::new_for_http())
         .with_state(state);

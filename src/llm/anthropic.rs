@@ -59,19 +59,8 @@ struct ErrorDetail {
     message: String,
 }
 
-#[async_trait]
-impl LlmProvider for AnthropicProvider {
-    async fn complete(&self, system_prompt: &str, user_message: &str) -> Result<LlmResponse, LlmError> {
-        let request = MessagesRequest {
-            model: "claude-3-5-haiku-latest".to_string(),
-            max_tokens: 1024,
-            system: system_prompt.to_string(),
-            messages: vec![Message {
-                role: "user".to_string(),
-                content: user_message.to_string(),
-            }],
-        };
-
+impl AnthropicProvider {
+    async fn make_request(&self, request: MessagesRequest) -> Result<LlmResponse, LlmError> {
         let response = self
             .client
             .post("https://api.anthropic.com/v1/messages")
@@ -114,5 +103,42 @@ impl LlmProvider for AnthropicProvider {
             input_tokens: messages_response.usage.input_tokens,
             output_tokens: messages_response.usage.output_tokens,
         })
+    }
+}
+
+#[async_trait]
+impl LlmProvider for AnthropicProvider {
+    async fn complete(&self, system_prompt: &str, user_message: &str) -> Result<LlmResponse, LlmError> {
+        let request = MessagesRequest {
+            model: "claude-3-5-haiku-latest".to_string(),
+            max_tokens: 1024,
+            system: system_prompt.to_string(),
+            messages: vec![Message {
+                role: "user".to_string(),
+                content: user_message.to_string(),
+            }],
+        };
+
+        self.make_request(request).await
+    }
+
+    async fn complete_json_raw(&self, system_prompt: &str, user_message: &str) -> Result<LlmResponse, LlmError> {
+        // Anthropic doesn't have native JSON mode, so we use prompt engineering
+        let json_system_prompt = format!(
+            "{}\n\nIMPORTANT: You must respond with valid JSON only. No markdown, no explanation, no code blocks - just the raw JSON object.",
+            system_prompt
+        );
+
+        let request = MessagesRequest {
+            model: "claude-3-5-haiku-latest".to_string(),
+            max_tokens: 1024,
+            system: json_system_prompt,
+            messages: vec![Message {
+                role: "user".to_string(),
+                content: user_message.to_string(),
+            }],
+        };
+
+        self.make_request(request).await
     }
 }

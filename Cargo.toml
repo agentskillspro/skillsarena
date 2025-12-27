@@ -6,10 +6,12 @@ description = "A competitive playground for prompt engineers"
 
 [dependencies]
 # Web framework
-axum = "0.7"
+axum = { version = "0.7", features = ["ws"] }
 tokio = { version = "1", features = ["full"] }
 tower = "0.5"
 tower-http = { version = "0.6", features = ["cors", "trace"] }
+futures = "0.3"
+dashmap = "6"
 
 # Database
 sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite", "postgres", "chrono", "uuid"] }
@@ -35,6 +37,9 @@ reqwest = { version = "0.12", features = ["json"] }
 async-trait = "0.1"
 thiserror = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
+rand = "0.9"
+rand_distr = "0.5"
+regex = "1"
 
 # Logging
 tracing = "0.1"

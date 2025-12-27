@@ -3,6 +3,7 @@ use sqlx::Row;
 
 use crate::db::Database;
 use crate::error::AppError;
+use super::rating::LeaderboardPeriod;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Submission {
@@ -20,7 +21,7 @@ pub struct Submission {
 }
 
 #[derive(Debug, Serialize)]
-pub struct LeaderboardEntry {
+pub struct DailyLeaderboardEntry {
     pub rank: i32,
     pub player_id: String,
     pub username: String,
@@ -28,6 +29,17 @@ pub struct LeaderboardEntry {
     pub input_tokens: i32,
     pub output_tokens: i32,
     pub solved_at: String,
+}
+
+/// Aggregated leaderboard entry for multi-day periods
+#[derive(Debug, Serialize)]
+pub struct AggregatedLeaderboardEntry {
+    pub rank: i32,
+    pub player_id: String,
+    pub username: String,
+    pub total_score: i32,
+    pub puzzles_solved: i32,
+    pub avg_score: f64,
 }
 
 impl Submission {
@@ -81,11 +93,12 @@ impl Submission {
         })
     }
 
+    /// Get leaderboard for a single daily challenge
     pub async fn get_leaderboard(
         db: &Database,
         daily_challenge_id: &str,
         limit: i32,
-    ) -> Result<Vec<LeaderboardEntry>, AppError> {
+    ) -> Result<Vec<DailyLeaderboardEntry>, AppError> {
         let rows = sqlx::query(
             r#"
             SELECT s.player_id, p.username, s.score, s.input_tokens, s.output_tokens, s.solved_at
@@ -104,7 +117,7 @@ impl Submission {
         let entries = rows
             .iter()
             .enumerate()
-            .map(|(i, row)| LeaderboardEntry {
+            .map(|(i, row)| DailyLeaderboardEntry {
                 rank: (i + 1) as i32,
                 player_id: row.get("player_id"),
                 username: row.get("username"),
@@ -112,6 +125,76 @@ impl Submission {
                 input_tokens: row.get("input_tokens"),
                 output_tokens: row.get("output_tokens"),
                 solved_at: row.get("solved_at"),
+            })
+            .collect();
+
+        Ok(entries)
+    }
+
+    /// Get aggregated leaderboard across multiple daily challenges for a time period
+    pub async fn get_aggregated_leaderboard(
+        db: &Database,
+        period: LeaderboardPeriod,
+        limit: i32,
+    ) -> Result<Vec<AggregatedLeaderboardEntry>, AppError> {
+        let rows = match period.start_date() {
+            Some(start_date) => {
+                sqlx::query(
+                    r#"
+                    SELECT
+                        s.player_id,
+                        p.username,
+                        SUM(s.score) as total_score,
+                        COUNT(*) as puzzles_solved,
+                        CAST(AVG(s.score) AS REAL) as avg_score
+                    FROM submissions s
+                    JOIN players p ON s.player_id = p.id
+                    JOIN daily_challenges dc ON s.daily_challenge_id = dc.id
+                    WHERE s.is_correct = 1 AND dc.challenge_date >= $2
+                    GROUP BY s.player_id, p.username
+                    ORDER BY total_score DESC, avg_score DESC
+                    LIMIT $1
+                    "#,
+                )
+                .bind(limit)
+                .bind(&start_date)
+                .fetch_all(db.pool())
+                .await?
+            }
+            None => {
+                // All-time aggregated
+                sqlx::query(
+                    r#"
+                    SELECT
+                        s.player_id,
+                        p.username,
+                        SUM(s.score) as total_score,
+                        COUNT(*) as puzzles_solved,
+                        CAST(AVG(s.score) AS REAL) as avg_score
+                    FROM submissions s
+                    JOIN players p ON s.player_id = p.id
+                    WHERE s.is_correct = 1 AND s.daily_challenge_id IS NOT NULL
+                    GROUP BY s.player_id, p.username
+                    ORDER BY total_score DESC, avg_score DESC
+                    LIMIT $1
+                    "#,
+                )
+                .bind(limit)
+                .fetch_all(db.pool())
+                .await?
+            }
+        };
+
+        let entries = rows
+            .iter()
+            .enumerate()
+            .map(|(i, row)| AggregatedLeaderboardEntry {
+                rank: (i + 1) as i32,
+                player_id: row.get("player_id"),
+                username: row.get("username"),
+                total_score: row.get("total_score"),
+                puzzles_solved: row.get("puzzles_solved"),
+                avg_score: row.get("avg_score"),
             })
             .collect();
 

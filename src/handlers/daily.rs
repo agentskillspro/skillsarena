@@ -1,5 +1,5 @@
 use axum::{
-    extract::State,
+    extract::{Query, State},
     http::HeaderMap,
     Json,
 };
@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use crate::error::AppError;
 use crate::handlers::auth::extract_player_id;
-use crate::models::{DailyChallenge, DailyChallengeWithPuzzle, LeaderboardEntry, Player, Puzzle, Submission};
-use crate::services::scoring;
+use crate::models::{AggregatedLeaderboardEntry, DailyChallenge, DailyChallengeWithPuzzle, LeaderboardEntry, LeaderboardPeriod, Player, Puzzle, Submission};
+use crate::services::puzzle_evaluator;
 use crate::AppState;
 
 #[derive(Debug, Serialize)]
@@ -33,10 +33,30 @@ pub struct SubmitResponse {
     pub feedback: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct LeaderboardQuery {
+    #[serde(default)]
+    pub period: LeaderboardPeriod,
+}
+
 #[derive(Debug, Serialize)]
 pub struct LeaderboardResponse {
     pub challenge_date: String,
     pub entries: Vec<LeaderboardEntry>,
+    pub period: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AggregatedLeaderboardResponse {
+    pub period: String,
+    pub entries: Vec<AggregatedLeaderboardEntry>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum DailyLeaderboardResponse {
+    Today(LeaderboardResponse),
+    Aggregated(AggregatedLeaderboardResponse),
 }
 
 pub async fn get_daily_challenge(
@@ -96,20 +116,29 @@ pub async fn submit(
         return Err(AppError::BadRequest("Prompt too long (max 2000 characters)".to_string()));
     }
 
+    // Get the system prompt for gameplay (only some puzzle types have one)
+    let system_prompt = puzzle_evaluator::get_gameplay_system_prompt(&puzzle)
+        .unwrap_or("You are a helpful assistant.");
+
     // Call LLM with the puzzle's system prompt and user's prompt
     let llm_response = state
         .llm
-        .complete(&puzzle.system_prompt, &req.prompt)
+        .complete(system_prompt, &req.prompt)
         .await
         .map_err(|e| AppError::Llm(e.to_string()))?;
 
-    // Score the response
-    let score_result = scoring::score_submission(
+    // Evaluate using the unified puzzle evaluator
+    let eval_result = puzzle_evaluator::evaluate_puzzle_submission(
+        &state.llm,
+        &puzzle,
+        &req.prompt,
         &llm_response.content,
-        &puzzle.hidden_answer,
         llm_response.input_tokens,
         llm_response.output_tokens,
-    );
+    ).await;
+
+    // Convert to score result for backward compatibility
+    let score_result = puzzle_evaluator::to_score_result(&eval_result);
 
     // Save submission
     Submission::create(
@@ -143,17 +172,38 @@ pub async fn submit(
 
 pub async fn leaderboard(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<LeaderboardResponse>, AppError> {
-    // Get today's challenge
-    let daily = DailyChallenge::get_today(&state.db)
-        .await?
-        .ok_or_else(|| AppError::NotFound("No daily challenge available today".to_string()))?;
+    Query(query): Query<LeaderboardQuery>,
+) -> Result<Json<DailyLeaderboardResponse>, AppError> {
+    let period_str = match query.period {
+        LeaderboardPeriod::Today => "today",
+        LeaderboardPeriod::Week => "week",
+        LeaderboardPeriod::Month => "month",
+        LeaderboardPeriod::AllTime => "all",
+    };
 
-    // Get leaderboard
-    let entries = Submission::get_leaderboard(&state.db, &daily.id, 50).await?;
+    // For "today", show single daily challenge leaderboard
+    // For other periods, show aggregated scores
+    if query.period == LeaderboardPeriod::Today {
+        // Get today's challenge
+        let daily = DailyChallenge::get_today(&state.db)
+            .await?
+            .ok_or_else(|| AppError::NotFound("No daily challenge available today".to_string()))?;
 
-    Ok(Json(LeaderboardResponse {
-        challenge_date: daily.challenge_date,
-        entries,
-    }))
+        // Get leaderboard for today
+        let entries = Submission::get_leaderboard(&state.db, &daily.id, 50).await?;
+
+        Ok(Json(DailyLeaderboardResponse::Today(LeaderboardResponse {
+            challenge_date: daily.challenge_date,
+            entries,
+            period: period_str.to_string(),
+        })))
+    } else {
+        // Get aggregated leaderboard across multiple days
+        let entries = Submission::get_aggregated_leaderboard(&state.db, query.period, 50).await?;
+
+        Ok(Json(DailyLeaderboardResponse::Aggregated(AggregatedLeaderboardResponse {
+            period: period_str.to_string(),
+            entries,
+        })))
+    }
 }
