@@ -14,7 +14,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all --check
 ```
 
-Rust 1.88+. The pruf engine (`pruf-core`, `pruf-harness`) is a git
+Rust 1.94+. The pruf engine (`pruf-core`, `pruf-harness`) is a git
 dependency pinned to a commit in `Cargo.toml`, so the first build fetches
 it from GitHub.
 

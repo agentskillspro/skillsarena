@@ -227,7 +227,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cd frontend && npm ci && npm run dev    # the web app, against skillsarena serve
 ```
 
-Rust 1.88+, Node 22 for the web app. The workspace:
+Rust 1.94+, Node 22 for the web app. The workspace:
 
 - `skillsarena`: the CLI and `serve`
 - `skillsarena-core`: the challenge format, graders, scoring and ratings (no network)

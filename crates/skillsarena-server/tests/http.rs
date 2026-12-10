@@ -49,7 +49,8 @@ async fn test_db() -> String {
     sqlx::any::install_default_drivers();
     let name = format!("sa_test_{}", uuid_like());
     let admin = sqlx::AnyPool::connect(&base).await.unwrap();
-    sqlx::query(&format!("CREATE DATABASE {name}"))
+    // `name` is generated above from a timestamp and the pid (hex only).
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
         .execute(&admin)
         .await
         .unwrap();

@@ -34,7 +34,7 @@ serde_json.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-sqlx = { version = "0.8", default-features = false, features = ["any"] }
+sqlx = { version = "0.9", default-features = false, features = ["any"] }
 axum.workspace = true
 
 [dev-dependencies]
