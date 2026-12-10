@@ -406,7 +406,7 @@ jobs:
           tags="ghcr.io/agentskillspro/skillsarena:$VERSION"
           case "$VERSION" in *-*) ;; *) tags="$tags,ghcr.io/agentskillspro/skillsarena:latest" ;; esac
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/Dockerfile.release
