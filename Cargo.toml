@@ -1,49 +1,59 @@
-[package]
-name = "prompt-arena"
+[workspace]
+resolver = "2"
+members = [
+    "crates/skillsarena-core",
+    "crates/skillsarena-runner",
+    "crates/skillsarena-server",
+    "crates/skillsarena",
+]
+
+[workspace.package]
 version = "0.1.0"
-edition = "2021"
-description = "A competitive playground for prompt engineers"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+authors = ["skillsarena Contributors"]
+repository = "https://github.com/agentskillspro/skillsarena"
+homepage = "https://skillsarena.agentskillspro.com"
+documentation = "https://skillsarena.agentskillspro.com/docs/"
+keywords = ["ai", "agents", "skills", "arena", "claude"]
+categories = ["development-tools", "command-line-utilities"]
 
-[dependencies]
-# Web framework
-axum = { version = "0.7", features = ["ws"] }
-tokio = { version = "1", features = ["full"] }
-tower = "0.5"
-tower-http = { version = "0.6", features = ["cors", "trace"] }
-futures = "0.3"
-dashmap = "6"
-
-# Database
-sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite", "postgres", "chrono", "uuid"] }
-
-# Serialization
+[workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-
-# Auth
-jsonwebtoken = "9"
-bcrypt = "0.16"
-
-# Time
-chrono = { version = "0.4", features = ["serde"] }
-
-# Config
-dotenvy = "0.15"
-
-# HTTP client for LLM APIs
-reqwest = { version = "0.12", features = ["json"] }
-
-# Utilities
-async-trait = "0.1"
+serde_yaml = "0.9"
 thiserror = "2"
-uuid = { version = "1", features = ["v4", "serde"] }
+anyhow = "1"
+regex = "1"
+jsonschema = { version = "0.30", default-features = false }
+sha2 = "0.10"
+hex = "0.4"
+semver = "1"
+tar = "0.4"
+zstd = "0.13"
 rand = "0.9"
 rand_distr = "0.5"
-regex = "1"
-
-# Logging
+tempfile = "3"
+async-trait = "0.1"
+futures = "0.3"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+axum = { version = "0.7", features = ["ws", "multipart"] }
 
-[dev-dependencies]
-tokio-test = "0.4"
+# The pruf engine: SKILL.md parsing, linting, token counts and skill routing.
+# Pinned to a commit on main; switch to `pruf-core = "=0.1.x"` once it is on crates.io.
+pruf-core = { git = "https://github.com/agentskillspro/pruf.git", rev = "7b06d265d132a26f007f64f33bcc8bca2a73fb6d" }
+pruf-harness = { git = "https://github.com/agentskillspro/pruf.git", rev = "7b06d265d132a26f007f64f33bcc8bca2a73fb6d" }
+
+# Internal crates
+skillsarena-core = { path = "crates/skillsarena-core", version = "0.1.0" }
+skillsarena-runner = { path = "crates/skillsarena-runner", version = "0.1.0" }
+skillsarena-server = { path = "crates/skillsarena-server", version = "0.1.0" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

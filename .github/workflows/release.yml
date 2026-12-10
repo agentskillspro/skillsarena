@@ -1,0 +1,450 @@
+name: Release
+
+# Tag vX.Y.Z on main to publish: GitHub Release (binaries + sha256, install.sh),
+# npm (@agentskillspro/skillsarena and its per-platform packages) and the
+# container image (ghcr.io/agentskillspro/skillsarena). Re-running is safe:
+# already-published npm versions are skipped, and image tags are overwritten
+# with the same binaries.
+#
+# Not crates.io: skillsarena depends on the pruf engine (pruf-core,
+# pruf-harness) as a git dependency, and crates.io doesn't accept crates with
+# git dependencies. Once pruf-core is published there, switch Cargo.toml to the
+# version requirement and add a crates.io job like pruf's.
+#
+# Order: preflight (tag is on main, tag matches the crate version) -> the full
+# CI workflow on the tagged commit -> build the web app once -> build the
+# binaries with it embedded -> test the exact archives and npm tarballs that
+# will ship -> GitHub Release -> npm and ghcr. Nothing is published until every
+# artifact has passed its smoke test.
+#
+# Secrets:
+#   NPM_TOKEN   npm (optional once npm trusted publishing is set up for the
+#               wrapper and all five platform packages; needed for the very
+#               first publish, since npm can only trust existing packages)
+#   GITHUB_TOKEN (automatic) pushes the image to ghcr.io
+#
+# Actions are pinned to commit SHAs (the comment is the tag they resolved
+# from), except the docker/* actions, which are pinned to a major version;
+# Dependabot keeps both current.
+
+on:
+  push:
+    tags: ['v*']
+
+env:
+  CARGO_TERM_COLOR: always
+  # npm >= 11.5.1 is required for trusted publishing (OIDC). Node 22 ships npm 10.
+  NPM_VERSION: 11.6.2
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: Preflight
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Tagged commit is on main
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on origin/main; tag a commit that is on main"
+            exit 1
+          fi
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+      - id: version
+        name: Tag matches crate version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          crate=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="skillsarena") | .version')
+          if [ "$tag" != "$crate" ]; then
+            echo "::error::tag v$tag does not match skillsarena crate version $crate"; exit 1
+          fi
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+          case "$tag" in *-*) echo "prerelease=true" ;; *) echo "prerelease=false" ;; esac >> "$GITHUB_OUTPUT"
+
+  # Every CI job (tests on three OSes, Postgres, clippy, the web app, the
+  # Docker image, packaging, ...) on the tagged commit. Its ci-success job
+  # fails unless all of them pass.
+  ci:
+    name: CI
+    needs: preflight
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  # The web app is built once and embedded into every binary.
+  web:
+    name: Build web app
+    needs: [preflight, ci]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          test -f dist/index.html
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          # Not "skillsarena-*": those are attached to the GitHub release.
+          name: web-dist
+          path: frontend/dist/
+          retention-days: 3
+
+  build:
+    name: Build ${{ matrix.name }}
+    needs: [preflight, web]
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { name: linux-x86_64,   target: x86_64-unknown-linux-musl,  os: ubuntu-latest,  zig: true }
+          - { name: linux-arm64,    target: aarch64-unknown-linux-musl, os: ubuntu-latest,  zig: true }
+          - { name: darwin-x86_64,  target: x86_64-apple-darwin,        os: macos-latest }
+          - { name: darwin-arm64,   target: aarch64-apple-darwin,       os: macos-latest }
+          - { name: windows-x86_64, target: x86_64-pc-windows-msvc,     os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: web-dist
+          path: frontend/dist
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.target }}
+      - if: matrix.zig
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+      - if: matrix.zig
+        run: |
+          cargo install cargo-zigbuild --locked --version 0.24.1
+          cargo zigbuild --release --locked --target ${{ matrix.target }} -p skillsarena --features embedded-ui
+      - if: "!matrix.zig"
+        run: cargo build --release --locked --target ${{ matrix.target }} -p skillsarena --features embedded-ui
+      - name: Package (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          mkdir dist
+          cp target/${{ matrix.target }}/release/skillsarena dist/
+          cd dist
+          tar -czf skillsarena-${{ matrix.name }}.tar.gz skillsarena
+          shasum -a 256 skillsarena-${{ matrix.name }}.tar.gz > skillsarena-${{ matrix.name }}.tar.gz.sha256
+          rm skillsarena
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist | Out-Null
+          Compress-Archive -Path target/${{ matrix.target }}/release/skillsarena.exe -DestinationPath dist/skillsarena-${{ matrix.name }}.zip
+          $hash = (Get-FileHash dist/skillsarena-${{ matrix.name }}.zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  skillsarena-${{ matrix.name }}.zip" | Out-File dist/skillsarena-${{ matrix.name }}.zip.sha256 -Encoding ascii -NoNewline
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: skillsarena-${{ matrix.name }}
+          path: dist/*
+          retention-days: 3
+
+  # Each archive exactly as it will be attached to the release: checksum,
+  # members, and `--version` from the extracted binary. Cross-built binaries
+  # run under emulation (qemu for linux-arm64, Rosetta for darwin-x86_64).
+  verify-archives:
+    name: Verify ${{ matrix.name }} archive
+    needs: [preflight, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64,   os: ubuntu-latest,  install-sh: true, serve: true }
+          - { name: linux-arm64,    os: ubuntu-latest,  emulator: qemu-aarch64-static }
+          - { name: darwin-x86_64,  os: macos-latest,   emulator: arch -x86_64 }
+          - { name: darwin-arm64,   os: macos-latest,   install-sh: true }
+          - { name: windows-x86_64, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      NAME: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: skillsarena-${{ matrix.name }}
+          path: dist
+      - name: qemu for linux-arm64
+        if: matrix.name == 'linux-arm64'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static
+      - name: Rosetta for darwin-x86_64
+        if: matrix.name == 'darwin-x86_64'
+        run: arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
+      - name: Checksum, members and --version
+        if: runner.os != 'Windows'
+        env:
+          EMULATOR: ${{ matrix.emulator }}
+        run: |
+          set -euo pipefail
+          a="skillsarena-$NAME.tar.gz"
+          (cd dist && shasum -a 256 -c "$a.sha256")
+          members="$(tar -tzf "dist/$a")"
+          if [ "$members" != "skillsarena" ]; then
+            echo "::error::$a should contain only skillsarena, has: $members"; exit 1
+          fi
+          x="$(mktemp -d)"
+          tar -xzf "dist/$a" -C "$x" skillsarena
+          # $EMULATOR is empty, or a command and its flags.
+          # shellcheck disable=SC2086
+          out="$($EMULATOR "$x/skillsarena" --version)"
+          echo "$out"
+          case "$out" in *"$VERSION"*) ;; *) echo "::error::$a reports '$out', expected $VERSION"; exit 1 ;; esac
+          echo "BIN=$x/skillsarena" >> "$GITHUB_ENV"
+      - name: The web app is embedded and the built-in challenges load
+        if: matrix.serve
+        run: |
+          set -euo pipefail
+          "$BIN" serve --port 18490 --data-dir "$RUNNER_TEMP/data" &
+          pid=$!
+          for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:18490/healthz && break; sleep 1; done
+          curl -fsS http://127.0.0.1:18490/ | grep -qi '<div id="app"' \
+            || { echo "::error::the web app isn't embedded in $NAME"; exit 1; }
+          curl -fsS http://127.0.0.1:18490/v1/challenges | jq -e '.challenges | length >= 10' > /dev/null
+          kill "$pid"
+      - name: install.sh from these archives
+        if: matrix.install-sh
+        run: |
+          SKILLSARENA_DOWNLOAD_BASE="file://$PWD/dist" SKILLSARENA_INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh
+          "$RUNNER_TEMP/bin/skillsarena" --version | grep -F "$VERSION"
+      - name: Checksum, members and --version
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $a = "dist/skillsarena-$env:NAME.zip"
+          $expected = ((Get-Content "$a.sha256" -Raw) -split '\s+')[0]
+          $actual = (Get-FileHash $a -Algorithm SHA256).Hash.ToLower()
+          if ($expected -ne $actual) { throw "checksum mismatch for $a" }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $a))
+          $names = @($zip.Entries | ForEach-Object { $_.FullName })
+          $zip.Dispose()
+          if ($names.Count -ne 1 -or $names[0] -ne 'skillsarena.exe') { throw "$a should contain only skillsarena.exe, has: $names" }
+          $x = Join-Path $env:RUNNER_TEMP 'skillsarena-zip'
+          Expand-Archive -Path $a -DestinationPath $x -Force
+          $out = & (Join-Path $x 'skillsarena.exe') --version
+          Write-Output $out
+          if ($LASTEXITCODE -ne 0 -or -not ("$out".Contains($env:VERSION))) { throw "$a reports '$out', expected $env:VERSION" }
+
+  npm-pack:
+    name: Pack npm packages
+    needs: [preflight, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: packages/npm/skillsarena/package-lock.json
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: skillsarena-*-*
+          path: artifacts
+          merge-multiple: true
+      - name: Pack the wrapper and platform packages
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: node packages/npm/publish.mjs pack artifacts "$VERSION" npm-dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          # Not "skillsarena-*": those are attached to the GitHub release.
+          name: npm-packages
+          path: npm-dist/
+          retention-days: 3
+
+  # Install the packed tarballs (not the registry) and run them, on each OS.
+  npm-smoke:
+    name: npm smoke test (${{ matrix.os }})
+    needs: [preflight, npm-pack]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: npm-packages
+          path: npm-dist
+      - name: Install from the tarballs and run them
+        shell: bash
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: node packages/npm/smoke.mjs npm-dist "$VERSION"
+
+  github-release:
+    name: GitHub Release
+    needs: [preflight, build, verify-archives, npm-smoke]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          # The five archives and their checksums; not npm-packages or web-dist.
+          pattern: skillsarena-*
+          path: artifacts
+          merge-multiple: true
+      - name: Release notes from CHANGELOG.md
+        run: |
+          v="${{ needs.preflight.outputs.version }}"
+          awk -v v="$v" '$0 ~ "^## \\[" v "\\]" {p=1; next} /^## \[/ {p=0} p' CHANGELOG.md > notes.md
+          test -s notes.md || echo "skillsarena v$v" > notes.md
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          name: v${{ needs.preflight.outputs.version }}
+          body_path: notes.md
+          files: |
+            artifacts/*
+            install.sh
+          prerelease: ${{ needs.preflight.outputs.prerelease == 'true' }}
+
+  npm:
+    name: Publish npm
+    needs: [preflight, github-release]
+    if: needs.preflight.outputs.prerelease != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing (OIDC) and provenance
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: npm ${{ env.NPM_VERSION }} (trusted publishing needs >= 11.5.1)
+        run: |
+          npm install -g "npm@$NPM_VERSION"
+          v="$(npm --version)"
+          echo "npm $v"
+          node -e '
+            const [a, b, c] = process.argv[1].split(".").map(Number);
+            process.exit(a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1))) ? 0 : 1);
+          ' "$v" || { echo "::error::npm $v is too old for trusted publishing (needs >= 11.5.1)"; exit 1; }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: npm-packages
+          path: npm-dist
+      - name: Publish the smoke-tested tarballs (platform packages, then the wrapper)
+        env:
+          # Trusted publishing is tried first; this token is the fallback.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+          PRIVATE_REPO: ${{ github.event.repository.private }}
+        run: |
+          # npm only signs provenance for public source repositories.
+          if [ "$PRIVATE_REPO" = "true" ]; then
+            echo "::warning::repository is private: publishing without --provenance"
+            node packages/npm/publish.mjs publish npm-dist "$VERSION"
+          else
+            node packages/npm/publish.mjs publish npm-dist "$VERSION" --provenance
+          fi
+
+  docker:
+    name: Publish container image
+    needs: [preflight, github-release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: skillsarena-linux-*
+          path: artifacts
+          merge-multiple: true
+      - name: Lay out the released static binaries per architecture
+        run: |
+          for pair in amd64:linux-x86_64 arm64:linux-arm64; do
+            arch=${pair%%:*}; name=${pair##*:}
+            mkdir -p "dist/$arch"
+            tar -xzf "artifacts/skillsarena-$name.tar.gz" -C "dist/$arch"
+          done
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tags
+        id: tags
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          tags="ghcr.io/agentskillspro/skillsarena:$VERSION"
+          case "$VERSION" in *-*) ;; *) tags="$tags,ghcr.io/agentskillspro/skillsarena:latest" ;; esac
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.release
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/agentskillspro/skillsarena
+            org.opencontainers.image.description=An arena for agent skills: practise, compete and publish SKILL.md skills on your own server.
+            org.opencontainers.image.licenses=MIT
+
+  # After publishing: the registries serve what was tested above.
+  smoke:
+    name: Smoke test published packages
+    needs: [preflight, npm, docker]
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: npx
+        shell: bash
+        run: |
+          for _ in 1 2 3 4 5; do
+            out=$(npx -y "@agentskillspro/skillsarena@${{ needs.preflight.outputs.version }}" --version) && break
+            sleep 30
+          done
+          echo "$out"
+          echo "$out" | grep -q "${{ needs.preflight.outputs.version }}"
+      - name: install.sh
+        if: runner.os != 'Windows'
+        run: |
+          curl -fsSL "https://github.com/${{ github.repository }}/releases/download/v${{ needs.preflight.outputs.version }}/install.sh" \
+            | SKILLSARENA_VERSION="${{ needs.preflight.outputs.version }}" SKILLSARENA_INSTALL_DIR="$HOME/bin" sh
+          "$HOME/bin/skillsarena" --version
+      - name: Container image
+        if: runner.os == 'Linux'
+        run: docker run --rm "ghcr.io/agentskillspro/skillsarena:${{ needs.preflight.outputs.version }}" --version

@@ -1,0 +1,45 @@
+{
+  "name": "@agentskillspro/skillsarena",
+  "version": "0.1.0",
+  "description": "An arena for agent skills: practise writing SKILL.md skills against real tasks, compete on a ladder and head-to-head, and find out which of your team's skills is best. Runs on your laptop with no account, or on your company's server with SSO.",
+  "keywords": [
+    "claude",
+    "claude-code",
+    "agent-skills",
+    "skill-md",
+    "skills",
+    "arena",
+    "evals",
+    "leaderboard",
+    "self-hosted",
+    "cli"
+  ],
+  "homepage": "https://skillsarena.agentskillspro.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/agentskillspro/skillsarena.git"
+  },
+  "license": "MIT",
+  "author": "AgentSkillsPro",
+  "bin": {
+    "skillsarena": "dist/index.js"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "prepublishOnly": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.0.0"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "bugs": "https://github.com/agentskillspro/skillsarena/issues"
+}

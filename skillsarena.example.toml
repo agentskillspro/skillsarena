@@ -1,0 +1,112 @@
+# skillsarena.toml: an example configuration.
+#
+#   skillsarena serve --config skillsarena.toml
+#   (or SKILLSARENA_CONFIG=skillsarena.toml skillsarena serve)
+#
+# Every setting is also an environment variable, and the environment wins.
+# The name maps one to one: the table is the first word, so
+# SKILLSARENA_AUTH_MODE is `mode` under [auth], SKILLSARENA_PORT is `port`,
+# and SKILLSARENA_SANDBOX_IMAGE is `sandbox_image` (top level) or `image`
+# under [sandbox].
+#
+# Secrets are refused in this file and the server won't start if it finds
+# one: set SKILLSARENA_OIDC_CLIENT_SECRET and the
+# model API keys (ANTHROPIC_API_KEY, OPENAI_API_KEY) in the environment.
+# Logging is environment-only too: SKILLSARENA_LOG, SKILLSARENA_LOG_FORMAT=json.
+#
+# Everything below is optional; commented-out values are the defaults.
+# TOML puts every key after a [table] header into that table, so keep the
+# top-level keys above the first [table]. Reference: https://skillsarena.agentskillspro.com/docs/self-hosting/
+
+# ---------------------------------------------------------------- server
+# host = "127.0.0.1"                # 0.0.0.0 in Docker
+# port = 8490
+# public_url = "https://arena.example.com"   # required in connected mode
+# instance_name = "skillsarena"     # shown in the web app
+# data_dir = "~/.skillsarena/data"  # /data in Docker; write an absolute path
+# database_url = "sqlite://<data_dir>/skillsarena.db?mode=rwc"
+# database_url = "postgres://skillsarena:change-me@db:5432/skillsarena"
+# storage_dir = "<data_dir>/bundles" # published skill bundles
+
+# ---------------------------------------------------------------- runs
+# max_concurrent_runs = 4           # runs executing at once; the rest queue
+# play_samples = 1                  # samples per task when someone plays
+# daily_attempts = 5                # Daily: attempts per person per day
+# live_minutes = 10                 # Head-to-head: the match clock
+
+# ---------------------------------------------------------------- people
+# In connected mode: who becomes an admin on sign-in, and which email
+# domains may sign in at all (empty: any the provider vouches for).
+# admin_emails = ["you@example.com"]
+# allowed_email_domains = ["example.com"]
+# session_ttl_days = 30
+# insecure_solo = false             # let solo mode (no login) listen beyond localhost
+
+# ---------------------------------------------------------------- challenges
+# disable_builtin_challenges = false   # true: only the packs under [challenge] dirs
+
+# ---------------------------------------------------------------- agent sandbox
+# Top-level keys, because `sandbox` itself is a value (docker, podman,
+# bwrap or none) and can't also be a [sandbox] table.
+# sandbox = "docker"
+# sandbox_image = "skillsarena-agent:latest"   # build it: docker/Dockerfile.agent
+# sandbox_network = "skillsarena-sandbox"      # an --internal network
+# sandbox_memory = "2g"
+# sandbox_cpus = "2"
+# sandbox_pids = 256
+# gateway_url = "http://skillsarena:8490"      # how the sandbox reaches this server
+# allow_unsandboxed = false         # connected mode refuses sandbox = "none" without it
+
+# ---------------------------------------------------------------- sign-in
+[auth]
+# solo: one person, no login, localhost only.
+# connected: accounts for everyone, through your SSO and/or AgentSkillsPro.
+mode = "solo"
+# providers = ["oidc", "agentskillspro"]   # default: oidc if [oidc] issuer is set, plus agentskillspro
+
+[oidc]
+# Company SSO: Okta, Entra ID, Google Workspace, Keycloak, Auth0...
+# Register <public_url>/v1/auth/oidc/callback as the redirect URI.
+# issuer = "https://example.okta.com"
+# client_id = "0oa..."
+# client_secret: environment only (SKILLSARENA_OIDC_CLIENT_SECRET)
+# scopes = "openid email profile"
+# button_label = "Sign in with SSO"
+# allow_unverified_email = false
+
+[asp]
+# Sign in with AgentSkillsPro.
+# url = "https://api.agentskillspro.com"
+# allowed_workspaces = []           # only these workspace ids may sign in (empty: any)
+
+# ---------------------------------------------------------------- models
+[llm]
+# The model skills run on. fake/demo answers offline, for trying things out.
+# model = "anthropic/claude-opus-5-5"
+# model = "openai-compatible/llama3.1"
+# base_url = "http://localhost:11434/v1"   # Ollama, vLLM, a corporate gateway
+# api_key_env = "MY_GATEWAY_KEY"     # read the key from this variable instead
+
+[judge]
+# The model that grades llm_judge checks. Default: the [llm] model.
+# model = "anthropic/claude-haiku-4-5"
+
+[agent]
+# Also run skills in Claude Code, inside the sandbox above.
+# runner = "off"                    # or "claude-code"
+# model = "claude-opus-5-5"         # Claude Code --model
+
+# ---------------------------------------------------------------- challenges
+[challenge]
+# Extra challenge packs (folders of challenge folders), on top of the built-in core pack.
+# dirs = ["/srv/skillsarena/packs/acme"]
+
+[showdown]
+# enabled = true
+# samples = 3                       # runs per task, per skill
+
+[budget]
+# Model tokens per day (UTC), for the whole instance and per person. New runs
+# are refused once a budget is spent. Unset: no limit.
+# tokens_per_day = 5000000
+# tokens_per_user_per_day = 200000

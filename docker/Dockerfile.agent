@@ -1,0 +1,40 @@
+# The sandbox image for skillsarena's agent runner: Claude Code, and the tools
+# challenges commonly expect (python3, git). skillsarena starts one throwaway
+# container from it per task, with no capabilities, a read-only root, resource
+# limits, and only the internal network to skillsarena's model gateway.
+#
+#   docker build -f docker/Dockerfile.agent -t skillsarena-agent:latest docker/
+#
+# Build it yourself; skillsarena doesn't publish this image, because Claude
+# Code is Anthropic's software under Anthropic's terms, not part of
+# skillsarena. Pin a version with --build-arg CLAUDE_CODE_VERSION=x.y.z.
+#
+# No API key goes in here. For each run skillsarena passes
+#   ANTHROPIC_BASE_URL=<SKILLSARENA_GATEWAY_URL>/internal/gateway
+#   ANTHROPIC_API_KEY=<a one-run token>
+# and the gateway swaps in the real key, meters tokens and stops the run at
+# the challenge's token budget.
+FROM node:22-bookworm-slim
+
+ARG CLAUDE_CODE_VERSION=latest
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates python3 git \
+ && rm -rf /var/lib/apt/lists/* \
+ && npm install -g --no-audit --no-fund "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+ && npm cache clean --force \
+ && claude --version
+
+# skillsarena runs the container as the owner of the run's workspace (the
+# skillsarena user, 10001, in the skillsarena image) with HOME=/home/agent on a tmpfs.
+ARG UID=10001
+RUN useradd --uid ${UID} --user-group --home-dir /home/agent --create-home --shell /bin/bash agent \
+ && mkdir -p /work \
+ && chown agent:agent /work
+USER ${UID}
+WORKDIR /work
+ENV HOME=/home/agent \
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+    DISABLE_AUTOUPDATER=1 \
+    DISABLE_TELEMETRY=1 \
+    DISABLE_ERROR_REPORTING=1
+CMD ["claude", "--version"]

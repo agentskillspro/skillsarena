@@ -1,0 +1,4 @@
+Invoice #889    Net 30 — due September 15, 2024
+Consulting, August (96h @ $120.00)      $11,520.00
+Travel                                     $960.50
+Total                                   $12,480.50

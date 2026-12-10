@@ -1,0 +1,27 @@
+# Release image: wraps the static binaries the release workflow already built
+# (dist/<arch>/skillsarena, with the web app embedded), so the image runs
+# byte-for-byte the released binary. For a build from source, use docker/Dockerfile.
+FROM docker:28-cli AS dockercli
+
+FROM debian:bookworm-slim
+ARG TARGETARCH
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
+ARG UID=10001
+RUN useradd --uid ${UID} --user-group --home-dir /data --no-create-home --shell /usr/sbin/nologin skillsarena \
+ && mkdir -p /data \
+ && chown skillsarena:skillsarena /data
+COPY dist/${TARGETARCH}/skillsarena /usr/local/bin/skillsarena
+USER ${UID}
+WORKDIR /data
+ENV SKILLSARENA_HOST=0.0.0.0 \
+    SKILLSARENA_PORT=8490 \
+    SKILLSARENA_DATA_DIR=/data
+VOLUME ["/data"]
+EXPOSE 8490
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD bash -c 'exec 3<>/dev/tcp/127.0.0.1/${SKILLSARENA_PORT:-8490} && printf "GET /healthz HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3 && head -n 1 <&3 | grep -q " 200 "'
+ENTRYPOINT ["skillsarena"]
+CMD ["serve"]

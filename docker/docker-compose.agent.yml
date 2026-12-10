@@ -1,0 +1,47 @@
+# The agent runner: run skills in Claude Code, each task in a throwaway
+# container, as well as against the model API.
+#
+#   docker build -f Dockerfile.agent -t skillsarena-agent:latest .
+#   sudo install -d -o 10001 -g 10001 /var/lib/skillsarena-runs
+#   echo "DOCKER_GID=$(stat -c %g /var/run/docker.sock)" >> .env
+#   docker compose -f docker-compose.yml -f docker-compose.agent.yml up -d
+#
+# How it fits together:
+# - skillsarena starts sandbox containers through the docker socket mounted
+#   below. Access to that socket is root-equivalent on this host. Prefer
+#   rootless Docker or Podman: mount its socket instead (for example
+#   /run/user/1000/docker.sock) and set DOCKER_HOST to match.
+# - Sandboxes join skillsarena-sandbox, an internal network (no route out)
+#   whose only other member is skillsarena, reachable there as `skillsarena`.
+#   Claude Code inside talks only to skillsarena's model gateway
+#   (http://skillsarena:8490/internal/gateway) with a one-run token; your
+#   ANTHROPIC_API_KEY stays in this container.
+# - Each run's workspace is created under TMPDIR and bind-mounted into its
+#   sandbox by the host's Docker daemon, so the folder must have the same path
+#   inside this container and on the host: /var/lib/skillsarena-runs, owned by
+#   uid 10001.
+
+services:
+  skillsarena:
+    group_add:
+      - "${DOCKER_GID:?set DOCKER_GID in .env: stat -c %g /var/run/docker.sock}"
+    environment:
+      SKILLSARENA_AGENT_RUNNER: claude-code
+      SKILLSARENA_SANDBOX: docker
+      SKILLSARENA_SANDBOX_IMAGE: skillsarena-agent:latest
+      SKILLSARENA_SANDBOX_NETWORK: skillsarena-sandbox
+      SKILLSARENA_GATEWAY_URL: http://skillsarena:8490
+      TMPDIR: /var/lib/skillsarena-runs
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/skillsarena-runs:/var/lib/skillsarena-runs
+    networks:
+      default: {}
+      sandbox:
+        aliases: [skillsarena]
+
+networks:
+  default: {}
+  sandbox:
+    name: skillsarena-sandbox
+    internal: true

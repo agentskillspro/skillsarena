@@ -1,0 +1,118 @@
+name: Bug report
+description: Report a bug or unexpected behaviour in skillsarena.
+title: "[bug] "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to file a bug report. The more detail you give, the sooner it can be fixed.
+
+        Before filing, please:
+        - Confirm you're on the latest release (`skillsarena --version`).
+        - Search [existing issues](https://github.com/agentskillspro/skillsarena/issues?q=is%3Aissue) to avoid duplicates.
+        - For security vulnerabilities, use [private vulnerability reporting](https://github.com/agentskillspro/skillsarena/security/advisories/new) instead of this template.
+
+  - type: input
+    id: version
+    attributes:
+      label: skillsarena version
+      description: Output of `skillsarena --version`, or the image tag you run.
+      placeholder: "skillsarena 0.1.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where did you hit this?
+      multiple: true
+      options:
+        - Web app
+        - A game mode (Daily, Ladder, Head-to-head, Coach, Showdown)
+        - Scoring or a grader gave the wrong result
+        - Agent runner or sandbox
+        - Sign-in (SSO / OIDC, AgentSkillsPro, `skillsarena login`)
+        - CLI (`challenge`, `lint`, `publish`, `install`, ...)
+        - A challenge in the built-in pack
+        - Self-hosting (Docker, compose, Postgres, config)
+        - Documentation site
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: How is it running?
+      options:
+        - Solo (on my machine, no login)
+        - Connected (shared instance with sign-in)
+        - CLI only (no server)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install skillsarena?
+      options:
+        - npx / npm (`@agentskillspro/skillsarena`)
+        - install.sh
+        - Docker image (`ghcr.io/agentskillspro/skillsarena`)
+        - Release archive
+        - Built from source
+    validations:
+      required: true
+
+  - type: input
+    id: model
+    attributes:
+      label: Model and runner
+      description: The `SKILLSARENA_LLM` / `--model` value, and `llm`, `agent` or `fake`. Not your API key.
+      placeholder: "anthropic/claude-opus-5-5, llm runner"
+
+  - type: input
+    id: os
+    attributes:
+      label: Operating system & version
+      placeholder: "macOS 15 / Ubuntu 24.04 / Windows 11 / Kubernetes 1.31"
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: |
+        The exact command or the clicks in the web app. For scoring problems, the challenge id plus the SKILL.md you ran, and `skillsarena challenge run <id> --skill <path> --json` output if you can.
+      render: markdown
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / error output
+      description: Server logs (`SKILLSARENA_LOG=debug` gives more). Redact API keys, tokens, emails and anything private before pasting.
+      render: shell
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Anything else?
+      description: Workarounds you've tried, related issues, screenshots.

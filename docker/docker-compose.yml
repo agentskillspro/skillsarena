@@ -1,0 +1,78 @@
+# skillsarena for a team, with Docker Compose.
+#
+#   cd docker
+#   cp ../.env.example .env        # then fill it in: see below
+#   docker compose up -d
+#   open $SKILLSARENA_PUBLIC_URL
+#
+# This runs connected mode: everyone signs in, through your company SSO
+# (OIDC) and/or AgentSkillsPro. .env needs at least:
+#
+#   SKILLSARENA_PUBLIC_URL=https://arena.example.com   # the address people open
+#   SKILLSARENA_LLM=anthropic/claude-opus-5-5           # the model skills run on
+#   ANTHROPIC_API_KEY=...
+#   SKILLSARENA_ADMIN_EMAILS=you@example.com
+#
+# plus SKILLSARENA_OIDC_ISSUER / _CLIENT_ID / _CLIENT_SECRET for SSO. Put TLS
+# in front (Caddy, nginx, your load balancer) and send it to port 8490.
+#
+# Postgres instead of the built-in SQLite:
+#   add POSTGRES_PASSWORD=... and
+#   SKILLSARENA_DATABASE_URL=postgres://skillsarena:<same password>@postgres:5432/skillsarena
+#   to .env, then: docker compose --profile postgres up -d
+#
+# The agent runner (skills run in Claude Code inside a sandbox):
+#   docker compose -f docker-compose.yml -f docker-compose.agent.yml up -d
+#   (see the header of docker-compose.agent.yml first)
+#
+# Run one replica only: the run queue and live matches live in the process.
+# Guide: https://skillsarena.agentskillspro.com/docs/self-hosting/
+
+name: skillsarena
+
+services:
+  skillsarena:
+    image: ghcr.io/agentskillspro/skillsarena:latest
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    ports:
+      # Behind a reverse proxy on the same host, publish on loopback only:
+      # - "127.0.0.1:8490:8490"
+      - "8490:8490"
+    env_file:
+      - .env
+    environment:
+      SKILLSARENA_AUTH_MODE: connected
+      SKILLSARENA_PUBLIC_URL: ${SKILLSARENA_PUBLIC_URL:?set SKILLSARENA_PUBLIC_URL in .env}
+      SKILLSARENA_LOG_FORMAT: json
+    volumes:
+      # SQLite database and published skill bundles. Back this up.
+      - skillsarena-data:/data
+      # Your own challenge packs (also set SKILLSARENA_CHALLENGE_DIRS=/packs in .env):
+      # - ./packs:/packs:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16
+    profiles: [postgres]
+    environment:
+      POSTGRES_USER: skillsarena
+      POSTGRES_DB: skillsarena
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U skillsarena -d skillsarena"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  skillsarena-data:
+  postgres-data:

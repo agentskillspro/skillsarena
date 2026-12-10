@@ -1,0 +1,8 @@
+# Challenge fixtures and expected outputs are compared byte-for-byte; keep LF on every OS.
+* text=auto eol=lf
+*.png binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary

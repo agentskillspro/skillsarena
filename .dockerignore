@@ -1,0 +1,16 @@
+# Keep the build context small: the image builds the web app and the binary
+# from source, so local build output never goes in.
+.git
+target
+**/target
+frontend/node_modules
+frontend/dist
+**/node_modules
+packages/npm/skillsarena/dist
+.env
+*.db
+*.db-shm
+*.db-wal
+data
+docs
+.github/assets

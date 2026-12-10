@@ -1,0 +1,8 @@
+ACME Office Supplies GmbH                 INVOICE No. 1042
+Issued: 01.07.2024        Payment due: 31.07.2024
+
+Desk chairs x2 ............ 900,00 €
+Delivery .................. 200,00 €
+Subtotal ................ 1.100,00 €
+VAT 19% ................... 209,00 €
+TOTAL DUE ............... 1.309,00 €
