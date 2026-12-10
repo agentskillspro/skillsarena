@@ -1,10 +1,14 @@
 //! End-to-end: real challenges from the core pack, run through the runners
 //! with a fake model and a fake `claude`, graded and scored.
 
-use skillsarena_core::challenge::{RunnerKind, load_pack_dir, load_pack_files};
+use skillsarena_core::challenge::load_pack_dir;
+#[cfg(unix)]
+use skillsarena_core::challenge::{RunnerKind, load_pack_files};
 use skillsarena_core::scoring::{RunStatus, TaskStatus};
+#[cfg(unix)]
 use skillsarena_runner::agent::{AgentCliRunner, BINARY_ENV, Credentials};
 use skillsarena_runner::llm::{FakeLlm, FakeRule};
+#[cfg(unix)]
 use skillsarena_runner::sandbox::Sandbox;
 use skillsarena_runner::{EvalOptions, Judge, LlmApiRunner, Runners, SkillFiles, evaluate};
 use std::collections::BTreeMap;
@@ -205,6 +209,7 @@ async fn agent_challenges_need_the_agent_runner() {
     assert!(e.contains("agent runner"), "{e}");
 }
 
+#[cfg(unix)] // the fake agent is a shell script; the agent runner is Unix-only
 fn agent_runners() -> Runners {
     // SAFETY-free: tests in this binary that use the agent all set the same value.
     unsafe_env();
@@ -222,14 +227,17 @@ fn agent_runners() -> Runners {
     }
 }
 
+#[cfg(unix)] // the fake agent is a shell script; the agent runner is Unix-only
 fn unsafe_env() {
     let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake-agent/claude");
     // Every test sets the same value, so concurrent writes are benign.
     unsafe { std::env::set_var(BINARY_ENV, fake) };
 }
 
+#[cfg(unix)] // the fake agent is a shell script; the agent runner is Unix-only
 const AGENT_CHALLENGE: &str = "---\nid: write-file\ntitle: Write a file\ndifficulty: 1\ncompetencies: [code]\nrunner:\n  prefer: agent\n  tools: [Write]\ntasks:\n  - id: hello\n    prompt: \"use the greeting skill to write hello.txt\"\n    graders:\n      - type: file_exists\n        path: hello.txt\n      - type: regex\n        path: hello.txt\n        regex: '^hello'\n      - type: command\n        run: \"grep -q world hello.txt && ! test -f check-only.txt || exit 1\"\n        files: [check/marker.txt]\n---\nWrite hello.txt.\n";
 
+#[cfg(unix)] // the fake agent is a shell script; the agent runner is Unix-only
 fn agent_challenge() -> skillsarena_core::Challenge {
     let p = load_pack_files(
         "t",
@@ -245,6 +253,7 @@ fn agent_challenge() -> skillsarena_core::Challenge {
     p.challenges.into_iter().next().unwrap()
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn agent_runner_grades_files_and_commands() {
     let runners = agent_runners();
@@ -279,6 +288,7 @@ async fn agent_runner_grades_files_and_commands() {
     assert_eq!(cmd.status, skillsarena_core::GraderStatus::Fail);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn agent_errors_void_the_run() {
     let runners = agent_runners();
@@ -290,6 +300,7 @@ async fn agent_errors_void_the_run() {
     assert_eq!(r.outcome.status, RunStatus::Void, "{:#?}", r.outcome);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn skill_that_never_fires_is_noted() {
     let runners = agent_runners();

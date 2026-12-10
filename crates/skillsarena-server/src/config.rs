@@ -262,10 +262,13 @@ impl Config {
             .map(PathBuf::from)
             .unwrap_or_else(default_data_dir);
         let database_url = src.get("DATABASE_URL").unwrap_or_else(|| {
-            format!(
-                "sqlite://{}?mode=rwc",
-                data_dir.join("skillsarena.db").display()
-            )
+            // Forward slashes: backslashes from Windows paths aren't valid in a URL.
+            let path = data_dir
+                .join("skillsarena.db")
+                .display()
+                .to_string()
+                .replace('\\', "/");
+            format!("sqlite://{path}?mode=rwc")
         });
         let storage_dir = src
             .get("STORAGE_DIR")
@@ -534,7 +537,9 @@ mod tests {
         assert_eq!(c.port, 8490);
         assert!(
             c.database_url
-                .starts_with("sqlite:///tmp/sa/skillsarena.db")
+                .starts_with("sqlite:///tmp/sa/skillsarena.db"),
+            "{}",
+            c.database_url
         );
         assert!(!c.agent.enabled);
     }
