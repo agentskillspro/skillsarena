@@ -1,0 +1,30 @@
+[package]
+name = "skillsarena-runner"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+publish = false
+description = "Runs agent skills against skillsarena challenges: model API and sandboxed agent CLI runners, the LLM judge and routing checks."
+
+[dependencies]
+skillsarena-core.workspace = true
+pruf-core.workspace = true
+pruf-harness.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tempfile.workspace = true
+rand.workspace = true
+futures.workspace = true
+
+[dev-dependencies]
+axum.workspace = true

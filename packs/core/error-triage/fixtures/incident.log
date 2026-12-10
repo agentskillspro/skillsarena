@@ -1,0 +1,2 @@
+2024-08-02T03:12:44Z WARN auth: 9,870 failed logins for admin@acme.example from 45 IPs in 10 min
+2024-08-02T03:13:02Z ERROR auth: login succeeded for admin@acme.example from 198.51.100.23 (new device, new country)

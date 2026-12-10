@@ -1,0 +1,52 @@
+[package]
+name = "skillsarena-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+publish = false
+description = "The skillsarena server: an arena for agent skills your whole company can use"
+
+[features]
+default = []
+# Serve the built Vue app (frontend/dist) from the binary.
+embedded-ui = []
+
+[dependencies]
+skillsarena-core.workspace = true
+skillsarena-runner.workspace = true
+axum.workspace = true
+tokio.workspace = true
+tower = "0.5"
+tower-http = { version = "0.6", features = ["trace", "set-header", "limit"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "any", "sqlite", "postgres", "migrate", "macros", "tls-rustls-ring-webpki"] }
+serde.workspace = true
+serde_json.workspace = true
+toml = "0.8"
+thiserror.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+reqwest.workspace = true
+async-trait.workspace = true
+futures.workspace = true
+rand.workspace = true
+sha2.workspace = true
+hex.workspace = true
+base64 = "0.22"
+jsonwebtoken = "9.3"
+uuid = { version = "1", features = ["v4", "v7"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+dashmap = "6"
+url = "2"
+mime_guess = "2"
+rust-embed = { version = "8", features = ["include-exclude"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+http-body-util = "0.1"
+tokio-tungstenite = "0.24"
+

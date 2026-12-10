@@ -1,0 +1,256 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # release.yml runs this whole workflow on the tagged commit before publishing.
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+# Actions are pinned to commit SHAs (the comment is the tag they resolved from).
+# dtolnay/rust-toolchain is pinned too, so the toolchain is always passed explicitly.
+#
+# The pruf engine (pruf-core, pruf-harness) is a git dependency pinned to a
+# commit in Cargo.toml, so every cargo job fetches github.com/agentskillspro/pruf.
+# --locked keeps that commit exactly as Cargo.lock records it.
+
+jobs:
+  fmt:
+    name: Format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
+  clippy:
+    name: Clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Without embedded-ui: that feature needs frontend/dist (the docker job builds it).
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # SQLite in memory; no model, no network beyond fetching dependencies.
+      - run: cargo test --workspace --locked --no-fail-fast
+
+  postgres:
+    name: Test (Postgres)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Each test creates (and drops) its own database on this server.
+      SKILLSARENA_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo test -p skillsarena-server --test http --locked --no-fail-fast
+
+  frontend:
+    name: Web app
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      # The build script type-checks with vue-tsc, then bundles with vite.
+      - run: npm run build
+      - run: test -f dist/index.html
+
+  challenges:
+    name: Challenges and the agent skill
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --locked -p skillsarena
+      - name: Every pack under packs/ validates
+        run: |
+          set -euo pipefail
+          for pack in packs/*/; do
+            target/debug/skillsarena challenge validate "$pack"
+          done
+      # Challenges with `command` checks need the agent runner (Claude Code), so they're skipped here.
+      - name: Every built-in model-API challenge runs end to end (offline, fake model)
+        run: |
+          set -euo pipefail
+          target/debug/skillsarena challenge list --json > challenges.json
+          for id in $(jq -r '.[] | select(.needs_agent | not) | .id' challenges.json); do
+            echo "::group::$id"
+            target/debug/skillsarena challenge run "$id" --runner fake --json > report.json || true
+            status=$(jq -r '.outcome.status' report.json)
+            echo "$id: $status"
+            [ "$status" != "void" ] || { echo "::error::$id is void with the fake runner"; exit 1; }
+            echo "::endgroup::"
+          done
+      - name: skill/skillsarena passes lint
+        run: target/debug/skillsarena lint skill/skillsarena
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: docker build -f docker/Dockerfile -t skillsarena:ci .
+      - name: Starts, answers /healthz, serves the web app, reports healthy
+        run: |
+          set -euo pipefail
+          docker run -d --name sa -p 127.0.0.1:8490:8490 skillsarena:ci
+          for _ in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8490/healthz && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8490/healthz | grep -qx ok
+          curl -fsS http://127.0.0.1:8490/ | grep -qi '<div id="app"'
+          curl -fsS http://127.0.0.1:8490/v1/challenges | jq -e '.challenges | length >= 10' > /dev/null
+          for _ in $(seq 1 30); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' sa)" = healthy ] && break
+            sleep 2
+          done
+          docker inspect -f '{{.State.Health.Status}}' sa | grep -qx healthy
+      - if: failure()
+        run: docker logs sa || true
+      - name: Compose files are valid
+        working-directory: docker
+        run: |
+          touch .env
+          SKILLSARENA_PUBLIC_URL=https://arena.example.com \
+            docker compose --profile postgres config -q
+          SKILLSARENA_PUBLIC_URL=https://arena.example.com DOCKER_GID=999 \
+            docker compose -f docker-compose.yml -f docker-compose.agent.yml config -q
+
+  install-script:
+    name: install.sh (lint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: sh -n install.sh
+      - run: shellcheck install.sh
+
+  # The release path in miniature: a release-mode binary packed the way
+  # release.yml packs it, installed with install.sh, and wrapped in the npm
+  # packages and smoke-tested.
+  packaging:
+    name: install.sh and npm packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: packages/npm/skillsarena/package-lock.json
+      - run: cargo build --release --locked -p skillsarena
+      - name: Archives (this binary stands in for every platform)
+        run: |
+          set -euo pipefail
+          mkdir -p dist && cp target/release/skillsarena dist/
+          cd dist
+          for n in linux-x86_64 linux-arm64 darwin-x86_64 darwin-arm64; do
+            tar -czf "skillsarena-$n.tar.gz" skillsarena
+            sha256sum "skillsarena-$n.tar.gz" > "skillsarena-$n.tar.gz.sha256"
+          done
+          cp skillsarena skillsarena.exe && zip -q skillsarena-windows-x86_64.zip skillsarena.exe
+          rm skillsarena skillsarena.exe
+      - name: install.sh from the local archive
+        run: |
+          SKILLSARENA_DOWNLOAD_BASE="file://$PWD/dist" SKILLSARENA_INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh
+          "$RUNNER_TEMP/bin/skillsarena" --version
+      - name: install.sh refuses a bad checksum
+        run: |
+          cp -r dist bad
+          echo "0000000000000000000000000000000000000000000000000000000000000000  x" > bad/skillsarena-linux-x86_64.tar.gz.sha256
+          if SKILLSARENA_DOWNLOAD_BASE="file://$PWD/bad" SKILLSARENA_INSTALL_DIR="$RUNNER_TEMP/bad" sh install.sh; then
+            echo "::error::install.sh accepted a bad checksum"; exit 1
+          fi
+      - name: npm wrapper type-checks
+        working-directory: packages/npm/skillsarena
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install tsc --noEmit
+      - name: Pack and smoke-test the npm packages
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="skillsarena") | .version')
+          node packages/npm/publish.mjs pack dist "$version" npm-dist
+          node packages/npm/smoke.mjs npm-dist "$version"
+
+  # One required check for branch protection (and the gate release.yml waits on).
+  ci-success:
+    name: CI Success
+    needs:
+      - fmt
+      - clippy
+      - test
+      - postgres
+      - frontend
+      - challenges
+      - docker
+      - install-script
+      - packaging
+    runs-on: ubuntu-latest
+    if: always()
+    steps:
+      - name: Check all jobs passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "job results: $RESULTS"
+          for r in $RESULTS; do
+            [ "$r" = "success" ] || { echo "::error::a required job did not succeed"; exit 1; }
+          done

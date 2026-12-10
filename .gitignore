@@ -1,2 +1,12 @@
 /target
 .fastembed_cache
+.env
+*.db
+*.db-shm
+*.db-wal
+/data/
+node_modules/
+frontend/dist/
+packages/npm/skillsarena/dist/
+npm-dist/
+/dist/

@@ -1,0 +1,31 @@
+[package]
+name = "skillsarena-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+publish = false
+description = "The skillsarena engine: challenge format, graders, scoring, ratings and skill bundles. No network, no async runtime."
+
+[dependencies]
+pruf-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+thiserror.workspace = true
+regex.workspace = true
+jsonschema.workspace = true
+sha2.workspace = true
+hex.workspace = true
+semver.workspace = true
+tar.workspace = true
+zstd.workspace = true
+rand.workspace = true
+rand_distr.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

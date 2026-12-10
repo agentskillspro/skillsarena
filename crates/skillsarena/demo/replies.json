@@ -1,0 +1,104 @@
+[
+  {
+    "match": "Ada Lovelace",
+    "skill_contains": "JSON only",
+    "reply": "{\"name\":\"Ada Lovelace\",\"title\":\"Head of Analytics\",\"company\":\"Difference Engines Ltd.\",\"phone\":\"+44 20 7946 0958\",\"email\":\"ada@engines.example\"}"
+  },
+  {
+    "match": "Grace Hopper",
+    "skill_contains": "JSON only",
+    "reply": "{\"name\":\"Grace Hopper\",\"title\":null,\"company\":null,\"phone\":null,\"email\":\"grace@navy.example\"}"
+  },
+  {
+    "match": "vCard",
+    "skill_contains": "JSON only",
+    "reply": "{\"name\":\"Alan Turing\",\"title\":null,\"company\":null,\"phone\":\"+44 161 496 0000\",\"email\":\"alan@bletchley.example\"}"
+  },
+  {
+    "match": "Ada Lovelace",
+    "skill_contains": "five CRM fields",
+    "reply": "{\"name\":\"Ada Lovelace\",\"title\":\"Head of Analytics\",\"company\":\"Difference Engines Ltd.\",\"phone\":\"+44 20 7946 0958\",\"email\":\"ada@engines.example\"}"
+  },
+  {
+    "match": "Grace Hopper",
+    "skill_contains": "five CRM fields",
+    "reply": "{\"name\":\"Grace Hopper\",\"title\":null,\"company\":null,\"phone\":null,\"email\":\"grace@navy.example\"}"
+  },
+  {
+    "match": "Ada Lovelace",
+    "skill_contains": "return them",
+    "reply": "Name: Ada Lovelace\nTitle: Head of Analytics\nCompany: Difference Engines Ltd.\nPhone: +44 20 7946 0958\nEmail: ada@engines.example"
+  },
+  {
+    "match": "Grace Hopper",
+    "skill_contains": "return them",
+    "reply": "Name: Grace Hopper, email grace@navy.example"
+  },
+  {
+    "match": "Ada Lovelace",
+    "skill_contains": "contact",
+    "reply": "Here's the card:\n```json\n{\"name\": \"Ada Lovelace\", \"title\": \"Head of Analytics\", \"company\": \"Difference Engines Ltd.\", \"phone\": \"+44 20 7946 0958\", \"email\": \"ada@engines.example\"}\n```"
+  },
+  {
+    "match": "Grace Hopper",
+    "skill_contains": "contact",
+    "reply": "{\"name\": \"Grace Hopper\", \"title\": \"\", \"company\": \"\", \"phone\": \"\", \"email\": \"grace@navy.example\"}"
+  },
+  {
+    "match": "vCard",
+    "skill_contains": "contact",
+    "reply": "{\"name\": \"Alan Turing\", \"email\": \"alan@bletchley.example\"}"
+  },
+  {
+    "match": "orders.csv",
+    "skill_contains": "YYYY-MM-DD",
+    "reply": "Normalised.\n```file:out.csv\ndate,item,qty\n2024-03-05,stapler,4\n2024-03-12,paper,10\n2024-03-15,toner,1\n```"
+  },
+  {
+    "match": "events.csv",
+    "skill_contains": "YYYY-MM-DD",
+    "reply": "```file:out.csv\ndate,event\n2023-12-31,year end close\n2024-01-02,kickoff\n2024-01-15,offsite\n```"
+  },
+  {
+    "match": "ledger.csv",
+    "skill_contains": "YYYY-MM-DD",
+    "reply": "Note: 03/04/2024 is ambiguous; the export says day-first, so I read it as 3 April.\n```file:out.csv\ndate,amount,note\n2024-02-15,120.00,rent\n2024-04-03,80.00,utilities\n```"
+  },
+  {
+    "match": "orders.csv",
+    "reply": "```file:out.csv\ndate,item,qty\n2024-03-05,stapler,4\n2024-12-03,paper,10\n2024-03-15,toner,1\n```"
+  },
+  {
+    "match": "events.csv",
+    "reply": "```file:out.csv\ndate,event\nDec 31 2023,year end close\n2024-01-02,kickoff\n2024-01-15,offsite\n```"
+  },
+  {
+    "match": "Customer Jane Doe",
+    "skill_contains": "individuals",
+    "reply": "Customer [REDACTED] ([REDACTED], [REDACTED]) says checkout fails with error E42 on order 8812."
+  },
+  {
+    "match": "help@acme.example",
+    "skill_contains": "individuals",
+    "reply": "Our support address is help@acme.example and the office line is +44 20 7946 0000. [REDACTED] from the night shift reported the outage."
+  },
+  {
+    "match": "4111 1111",
+    "skill_contains": "individuals",
+    "reply": "Card [REDACTED] exp [REDACTED] was charged twice for [REDACTED]; his IP was [REDACTED]."
+  },
+  {
+    "match": "Customer Jane Doe",
+    "reply": "Customer Jane Doe ([REDACTED], [REDACTED]) says checkout fails with error E42 on order 8812."
+  },
+  {
+    "match": "standup.md",
+    "skill_contains": "due",
+    "reply": "- [ ] Finish the billing migration (@priya, due 2024-05-10)\n- [ ] Review the API PR (@marco, due 2024-05-08)"
+  },
+  {
+    "match": "planning.md",
+    "skill_contains": "due",
+    "reply": "- [ ] Update the on-call rota (@unassigned, due tbd)\n- [ ] Draft the Q3 roadmap (@lee, due 2024-06-14)"
+  }
+]

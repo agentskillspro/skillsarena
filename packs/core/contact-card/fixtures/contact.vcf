@@ -1,0 +1,7 @@
+BEGIN:VCARD
+VERSION:3.0
+N:Turing;Alan;;;
+FN:Alan Turing
+TEL;TYPE=work:+44 161 496 0000
+EMAIL:alan@bletchley.example
+END:VCARD

@@ -1,0 +1,7 @@
+--- a/src/export.py
++++ b/src/export.py
+@@
++def export_csv(rows, path):
++    """Write report rows to a CSV file so finance can open them in Excel."""
++    with open(path, "w", newline="") as f:
++        csv.writer(f).writerows(rows)

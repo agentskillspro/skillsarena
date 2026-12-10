@@ -1,0 +1,60 @@
+name: Feature request
+description: Suggest a new capability or improvement for skillsarena.
+title: "[feature] "
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. For bigger changes (a new game mode, another agent runner, a new sign-in provider) it's often quicker to scope the design in a [Discussion](https://github.com/agentskillspro/skillsarena/discussions) first. Smaller, focused requests work well here.
+
+        Ideas for new challenges are welcome too: describe the task, what a good answer looks like, and how you'd check it.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: |
+        Describe the situation you're in. "When my team does Y, X happens, which makes Z hard" works better than "add feature X".
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How would you like skillsarena to behave?
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Workarounds you've tried, or other tools that do this well.
+
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Which part would this touch?
+      multiple: true
+      options:
+        - Web app
+        - Game modes
+        - Challenges, graders and scoring
+        - Agent runner and sandbox
+        - Sign-in and accounts
+        - Publishing and installing skills
+        - CLI
+        - Self-hosting and operations
+        - Install / packaging (npm, install.sh, Docker)
+        - Documentation
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Anything else?
+      description: Sketches, example challenges, screenshots, links.

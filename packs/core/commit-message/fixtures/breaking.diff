@@ -1,0 +1,7 @@
+--- a/src/http.py
++++ b/src/http.py
+@@
+-def fetch(url, timeout=30):
+-    """timeout in seconds"""
++def fetch(url, timeout_ms=30_000):
++    """timeout in milliseconds"""

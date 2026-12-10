@@ -1,0 +1,59 @@
+#!/bin/sh
+# Stand-in for the `claude` CLI in tests. Emits Claude Code stream-json.
+#
+# Invokes the first installed skill whose name parts (4+ chars) appear in the
+# prompt. The chosen skill's SKILL.md can script the fake with lines like:
+#   FAKE-WRITE <path> <content with \n escapes>   write a file into the workspace
+#   FAKE-REPLY <text>                            the final reply
+#   FAKE-FAIL                                    end with an error result
+# Refuses --dangerously-skip-permissions, like a careful harness should.
+for a; do
+  if [ "$a" = "--dangerously-skip-permissions" ]; then
+    echo "refusing to skip permissions" >&2
+    exit 2
+  fi
+done
+if [ "$1" = "--version" ]; then
+  echo "9.9.9 (Claude Code)"
+  exit 0
+fi
+for last; do :; done
+prompt=$(printf '%s' "$last" | tr 'A-Z' 'a-z')
+skills=""
+chosen=""
+for d in .claude/skills/*/; do
+  [ -f "$d/SKILL.md" ] || continue
+  name=$(basename "$d")
+  skills="$skills\"$name\","
+  if [ -z "$chosen" ]; then
+    for part in $(printf '%s' "$name" | tr '-' ' '); do
+      if [ ${#part} -ge 4 ] && printf '%s' "$prompt" | grep -q "$part"; then
+        chosen="$name"
+        break
+      fi
+    done
+  fi
+done
+skills=${skills%,}
+printf '{"type":"system","subtype":"init","tools":["Skill"],"skills":[%s]}\n' "$skills"
+text="Answered directly."
+is_error=false
+if [ -n "$chosen" ]; then
+  printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"%s"}}]}}\n' "$chosen"
+  text="Used $chosen."
+  while IFS= read -r line; do
+    case "$line" in
+      "FAKE-WRITE "*)
+        rest=${line#FAKE-WRITE }
+        path=${rest%% *}
+        content=${rest#* }
+        mkdir -p "$(dirname "$path")"
+        printf '%b' "$content" > "$path"
+        ;;
+      "FAKE-REPLY "*) text=${line#FAKE-REPLY } ;;
+      "FAKE-FAIL"*) is_error=true; text="agent crashed" ;;
+    esac
+  done < ".claude/skills/$chosen/SKILL.md"
+fi
+printf '{"type":"assistant","message":{"content":[{"type":"text","text":"%s"}]}}\n' "$text"
+printf '{"type":"result","subtype":"success","is_error":%s,"result":"%s","usage":{"input_tokens":1200,"output_tokens":300}}\n' "$is_error" "$text"

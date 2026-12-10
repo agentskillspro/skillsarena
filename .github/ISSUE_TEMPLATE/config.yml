@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and discussion
+    url: https://github.com/agentskillspro/skillsarena/discussions
+    about: Ask questions, share challenges and ideas, or show what your team built. Best place for "how do I…" or "would you accept a PR for…" before filing an issue.
+  - name: Documentation
+    url: https://skillsarena.agentskillspro.com/docs/
+    about: Getting started, self-hosting, the challenge format and the CLI reference.

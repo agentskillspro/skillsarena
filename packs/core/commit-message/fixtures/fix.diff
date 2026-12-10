@@ -1,0 +1,5 @@
+--- a/src/cart.py
++++ b/src/cart.py
+@@ def total(items):
+-    return sum(i.price for i in items)
++    return sum(i.price * i.qty for i in items)
