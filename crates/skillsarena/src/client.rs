@@ -305,6 +305,15 @@ impl Client {
         Ok(Self::check(r).await?.json().await?)
     }
 
+    pub async fn delete(&self, path: &str) -> Result<()> {
+        Self::check(
+            self.send(self.http.delete(format!("{}{path}", self.base)))
+                .await?,
+        )
+        .await?;
+        Ok(())
+    }
+
     pub async fn put_presigned(&self, url: &str, bytes: Vec<u8>) -> Result<()> {
         // No bearer token: the presigned URL is the grant.
         let r = self

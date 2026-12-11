@@ -56,6 +56,17 @@ SKILLSARENA_LLM=anthropic/claude-opus-5-5 cargo run -p skillsarena -- \
 `--runner fake` (and `SKILLSARENA_LLM=fake/demo` for the server) answers
 with canned replies, so you can exercise the whole pipeline offline.
 
+## Against AgentSkillsPro
+
+`scripts/asp-e2e.sh` tests the parts that talk to AgentSkillsPro against a
+local copy of its API (dev mode, its own Postgres and MinIO): `login --asp`,
+`whoami --asp`, `publish --to agentskillspro`, `logout --asp` (the key must be
+revoked), "Sign in with AgentSkillsPro" on a connected arena (the account must
+be the person who approved, and no AgentSkillsPro key is kept), and the CLI
+logging in to that arena to publish and install. The script's header has the
+setup commands. Run it when you change sign-in, `client.rs`, `publish` or
+`account.rs`. It never talks to production.
+
 ## Where things live
 
 - `crates/skillsarena-core`: the challenge format and validator, graders, scoring, Elo, the Coach engine, bundles. No network, no async. Most rule changes start here.
