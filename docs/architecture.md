@@ -32,7 +32,7 @@ with SQLite in a data folder by default. The same binary is the CLI
 |---|---|
 | `skillsarena-core` | The `CHALLENGE.md` format and its validator, the graders, scoring, Elo, the adaptive coach, skill names and handles, skill bundles (`tar.zst`). No network and no async runtime, so the CLI, the server and the tests apply exactly the same rules. Uses `pruf-core` for SKILL.md parsing, lint and token counts. |
 | `skillsarena-runner` | Running a skill on a challenge: the model API runner, the Claude Code agent runner and its sandboxes, the LLM judge, routing checks (through pruf's `SkillArena`), and `evaluate`, which runs every task and returns a scored `RunReport`. Model clients for Anthropic, OpenAI, any OpenAI-compatible server, and a `fake` model for tests and demos. |
-| `skillsarena-server` | Configuration, the database and migrations, accounts and sign-in, the API, the run queue, the five game modes, the model gateway, bundle storage, and (with the `embedded-ui` feature) the built web app. |
+| `skillsarena-server` | Configuration, the database and migrations, accounts and sign-in, the API, the run queue, the five game modes, the model gateway, bundle storage, and the built web app when it has been built. |
 | `skillsarena` | The CLI and the `skillsarena` binary. `serve` hands off to the server crate; `challenge run` calls the runner directly with no server. |
 
 The built-in `core` challenge pack (`packs/core`) is compiled into the
@@ -48,10 +48,10 @@ binary. `SKILLSARENA_DISABLE_BUILTIN_CHALLENGES=1` turns it off.
 - `/internal/gateway/*`: the model gateway for sandboxed agent runs (below).
 - `/healthz` returns `ok` while the process is up. `/readyz` runs `SELECT 1`
   and answers 503 if the database is unreachable.
-- Anything else falls through to the web app. With `--features embedded-ui`
-  the files from `frontend/dist` are compiled in; unknown paths get
+- Anything else falls through to the web app. When `frontend/dist` has been
+  built, `build.rs` compiles its files in; unknown paths get
   `index.html` (client-side routing), and hashed files under `assets/` are
-  cached for a year. Without the feature the fallback is a short page
+  cached for a year. Without it the fallback is a short page
   saying the API is running. Unknown `/v1/` and `/internal/` paths always
   get a JSON 404, never the app.
 

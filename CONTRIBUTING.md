@@ -36,10 +36,12 @@ npm run dev       # Vite dev server; run `cargo run -p skillsarena -- serve` alo
 npm run build     # type-checks with vue-tsc, then writes frontend/dist
 ```
 
-Release builds embed `frontend/dist` into the binary:
+Every build embeds the web app if `frontend/dist` exists (see
+`crates/skillsarena-server/build.rs`); without it the binary serves the API
+and a page saying how to build the web app:
 
 ```bash
-cargo build --release -p skillsarena --features embedded-ui   # needs frontend/dist
+(cd frontend && npm ci && npm run build) && cargo build --release -p skillsarena
 ```
 
 The Docker image does both: `docker build -f docker/Dockerfile -t skillsarena:dev .`
@@ -114,19 +116,51 @@ The format is in [docs/challenge-format.md](docs/challenge-format.md).
 
 ## Releasing
 
-1. Bump `version` in the root `Cargo.toml` (`[workspace.package]`) and the
-   internal crate versions under `[workspace.dependencies]`, then `cargo build` to update `Cargo.lock`.
-2. Move the `## [Unreleased]` notes in `CHANGELOG.md` under `## [X.Y.Z] - YYYY-MM-DD`.
-3. Merge to `main`, then tag that commit and push the tag:
-   `git tag vX.Y.Z && git push origin vX.Y.Z`.
-4. `.github/workflows/release.yml` checks the tag matches the crate version,
-   runs CI, builds the web app and the five binaries with it embedded, tests
-   the archives and npm tarballs, then publishes the GitHub release,
-   `@agentskillspro/skillsarena` on npm and `ghcr.io/agentskillspro/skillsarena`.
-   A tag with a `-` (`v0.2.0-rc.1`) is a prerelease: GitHub release and
-   image only.
+### One-time setup
 
-The crates aren't published to crates.io while `pruf-core` is a git dependency.
+Each channel publishes only when its secret is set (repository settings,
+Secrets and variables, Actions); a missing one is skipped with a warning and
+the rest still release.
+
+| Channel | What to set up | Secret |
+|---|---|---|
+| GitHub Release, ghcr.io | nothing | (automatic `GITHUB_TOKEN`) |
+| npm | the `agentskillspro` organisation on npmjs.com, and an automation token that can publish to it. Trusted publishing can replace the token after the first release (npm can only trust packages that exist) | `NPM_TOKEN` |
+| crates.io | a crates.io API token with publish-new and publish-update scopes, once `pruf-core` is on crates.io (see below) | `CARGO_REGISTRY_TOKEN` |
+| Homebrew, Scoop | a fine-grained token with Contents read and write on `agentskillspro/homebrew-tap` and `agentskillspro/scoop-bucket` | `PACKAGE_REPOS_TOKEN` |
+| winget | a classic token with `public_repo`, for an account that forks `microsoft/winget-pkgs` and opens the pull request | `WINGET_TOKEN` |
+| AUR | an AUR account with an SSH key; the first push creates `skillsarena-bin` | `AUR_SSH_PRIVATE_KEY` |
+
+**crates.io** waits for pruf: skillsarena depends on `pruf-core` from git,
+and crates.io rejects git dependencies, so the release skips crates.io with a
+warning until then. Once pruf publishes `pruf-core`, change its line in the
+root `Cargo.toml` to `pruf-core = "=0.1.x"` and release; the crates go out in
+dependency order (core, runner, server, then `skillsarena`).
+`scripts/prepare-crates.sh` copies the built web app and `packs/core` into
+`skillsarena-server` first, so `cargo install skillsarena` gets the web app
+too. To check the packages locally: build the web app, run the script, then
+`cargo package --list -p skillsarena-server --allow-dirty`.
+
+### Every release
+
+1. Bump `version` in the root `Cargo.toml` (`[workspace.package]`) and the
+   internal crate versions under `[workspace.dependencies]`, then `cargo build`
+   to update `Cargo.lock`.
+2. Move the `## [Unreleased]` notes in `CHANGELOG.md` under `## [X.Y.Z] - YYYY-MM-DD`.
+3. Dry run: Actions, Release, Run workflow (on any branch). It builds and
+   tests everything that would ship, renders and validates the Homebrew,
+   Scoop, winget and AUR manifests (the `package-manifests` artifact), and
+   publishes nothing. `bash packaging/test-local.sh` does the manifest part
+   locally.
+4. Merge to `main`, then tag that commit and push the tag:
+   `git tag vX.Y.Z && git push origin vX.Y.Z`.
+5. `.github/workflows/release.yml` checks the tag is on `main` and matches the
+   crate version, runs CI, builds the web app and the five binaries with it
+   embedded, tests the exact archives, npm tarballs and manifests, then
+   publishes: the GitHub release, npm, ghcr.io, crates.io, the Homebrew tap,
+   the Scoop bucket, a winget pull request and the AUR, and finally installs
+   from each registry to check. A tag with a `-` (`v0.2.0-rc.1`) is a
+   prerelease: GitHub release and image only.
 
 ## License
 
