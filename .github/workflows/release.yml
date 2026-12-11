@@ -203,7 +203,8 @@ jobs:
 
   # Each archive exactly as it will be attached to the release: checksum,
   # members, and `--version` from the extracted binary. Cross-built binaries
-  # run under emulation (qemu for linux-arm64, Rosetta for darwin-x86_64).
+  # run natively (linux-arm64 on GitHub's arm64 runner) or under Rosetta
+  # (darwin-x86_64).
   verify-archives:
     name: Verify ${{ matrix.name }} archive
     needs: [preflight, build]
@@ -212,7 +213,7 @@ jobs:
       matrix:
         include:
           - { name: linux-x86_64,   os: ubuntu-latest,  install-sh: true, serve: true }
-          - { name: linux-arm64,    os: ubuntu-latest,  emulator: qemu-aarch64-static }
+          - { name: linux-arm64,    os: ubuntu-24.04-arm, serve: true }
           - { name: darwin-x86_64,  os: macos-latest,   emulator: arch -x86_64 }
           - { name: darwin-arm64,   os: macos-latest,   install-sh: true }
           - { name: windows-x86_64, os: windows-latest }
@@ -226,9 +227,6 @@ jobs:
         with:
           name: skillsarena-${{ matrix.name }}
           path: dist
-      - name: qemu for linux-arm64
-        if: matrix.name == 'linux-arm64'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static
       - name: Rosetta for darwin-x86_64
         if: matrix.name == 'darwin-x86_64'
         run: arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
