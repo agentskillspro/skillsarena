@@ -13,7 +13,7 @@
 # is a git dependency (github.com/agentskillspro/pruf) until it's on crates.io.
 
 # ---------------------------------------------------------------- web app
-FROM node:22-bookworm-slim AS ui
+FROM node:25-bookworm-slim AS ui
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
