@@ -43,7 +43,7 @@ jobs:
           toolchain: stable
           components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      # Without embedded-ui: that feature needs frontend/dist (the docker job builds it).
+      # Without frontend/dist, so the server builds without the web app (the docker job builds it).
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   test:

@@ -1,27 +1,51 @@
 name: Release
 
-# Tag vX.Y.Z on main to publish: GitHub Release (binaries + sha256, install.sh),
-# npm (@agentskillspro/skillsarena and its per-platform packages) and the
-# container image (ghcr.io/agentskillspro/skillsarena). Re-running is safe:
-# already-published npm versions are skipped, and image tags are overwritten
-# with the same binaries.
+# Tag vX.Y.Z on main to publish: the GitHub Release (binaries + sha256,
+# install.sh, LICENSE), npm (@agentskillspro/skillsarena and its per-platform
+# packages), the container image (ghcr.io/agentskillspro/skillsarena), the
+# Homebrew tap, the Scoop bucket, winget (a pull request to
+# microsoft/winget-pkgs), the AUR (skillsarena-bin) and crates.io. Re-running
+# is safe: already-published versions are skipped, and image tags are
+# overwritten with the same binaries.
 #
-# Not crates.io: skillsarena depends on the pruf engine (pruf-core,
-# pruf-harness) as a git dependency, and crates.io doesn't accept crates with
-# git dependencies. Once pruf-core is published there, switch Cargo.toml to the
-# version requirement and add a crates.io job like pruf's.
+# Run it by hand (workflow_dispatch, on any branch) for a dry run: CI, the web
+# app, all five binaries, the archive checks, the npm tarballs (packed and
+# smoke-tested on three OSes) and the package manifests (rendered and
+# validated; see the package-manifests artifact) all run, and nothing is
+# published.
 #
-# Order: preflight (tag is on main, tag matches the crate version) -> the full
+# A tag with a "-" (v0.2.0-rc.1) is a pre-release: GitHub pre-release and
+# container image only.
+#
+# crates.io: skillsarena depends on pruf-core from git until pruf-core is on
+# crates.io, and crates.io rejects git dependencies. While any git dependency
+# remains, the crates.io dry run and publish are skipped with a warning (and
+# everything else still releases). Once Cargo.toml asks for a pruf-core
+# version, both run: scripts/prepare-crates.sh copies the built web app and
+# packs/core into skillsarena-server, then the crates are published in
+# dependency order.
+#
+# Order: preflight (tag is on main and matches the crate version) -> the full
 # CI workflow on the tagged commit -> build the web app once -> build the
-# binaries with it embedded -> test the exact archives and npm tarballs that
-# will ship -> GitHub Release -> npm and ghcr. Nothing is published until every
-# artifact has passed its smoke test.
+# binaries with it embedded -> test the exact archives, npm tarballs and
+# package manifests that will ship -> GitHub Release -> npm, ghcr, crates.io,
+# Homebrew, Scoop, winget, AUR -> smoke-test what the registries serve.
 #
-# Secrets:
-#   NPM_TOKEN   npm (optional once npm trusted publishing is set up for the
-#               wrapper and all five platform packages; needed for the very
-#               first publish, since npm can only trust existing packages)
-#   GITHUB_TOKEN (automatic) pushes the image to ghcr.io
+# There is no moving v<major> tag (pruf keeps one for its GitHub Action;
+# skillsarena has no action.yml, and a pushed "v0" would match the tag
+# trigger above).
+#
+# Secrets. A channel whose secret is missing is skipped with a warning; the
+# rest still publish. See CONTRIBUTING.md, Releasing.
+#   NPM_TOKEN             npm (optional once npm trusted publishing is set up
+#                         for the wrapper and all five platform packages; needed
+#                         for the very first publish, since npm can only trust
+#                         existing packages)
+#   CARGO_REGISTRY_TOKEN  crates.io
+#   PACKAGE_REPOS_TOKEN   agentskillspro/homebrew-tap and agentskillspro/scoop-bucket
+#   WINGET_TOKEN          fork of microsoft/winget-pkgs and the pull request
+#   AUR_SSH_PRIVATE_KEY   aur.archlinux.org/skillsarena-bin
+#   GITHUB_TOKEN          (automatic) the GitHub Release and ghcr.io
 #
 # Actions are pinned to commit SHAs (the comment is the tag they resolved
 # from), except the docker/* actions, which are pinned to a major version;
@@ -30,6 +54,7 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
@@ -45,12 +70,16 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
-      prerelease: ${{ steps.version.outputs.prerelease }}
+      # "true" only for a pushed tag; a manual run is a dry run.
+      publish: ${{ steps.version.outputs.publish }}
+      # A full release, not a pre-release like 0.2.0-rc.1.
+      stable: ${{ steps.version.outputs.stable }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - name: Tagged commit is on main
+        if: github.event_name == 'push'
         run: |
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
@@ -63,13 +92,21 @@ jobs:
       - id: version
         name: Tag matches crate version
         run: |
-          tag="${GITHUB_REF_NAME#v}"
           crate=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="skillsarena") | .version')
-          if [ "$tag" != "$crate" ]; then
-            echo "::error::tag v$tag does not match skillsarena crate version $crate"; exit 1
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            tag="${GITHUB_REF_NAME#v}"
+            if [ "$tag" != "$crate" ]; then
+              echo "::error::tag v$tag does not match skillsarena crate version $crate"; exit 1
+            fi
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            tag="$crate"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Dry run for $crate on $GITHUB_REF_NAME: nothing will be published"
           fi
+          case "$tag" in *-*) stable=false ;; *) stable=true ;; esac
+          echo "stable=$stable" >> "$GITHUB_OUTPUT"
           echo "version=$tag" >> "$GITHUB_OUTPUT"
-          case "$tag" in *-*) echo "prerelease=true" ;; *) echo "prerelease=false" ;; esac >> "$GITHUB_OUTPUT"
 
   # Every CI job (tests on three OSes, Postgres, clippy, the web app, the
   # Docker image, packaging, ...) on the tagged commit. Its ci-success job
@@ -81,7 +118,8 @@ jobs:
     permissions:
       contents: read
 
-  # The web app is built once and embedded into every binary.
+  # The web app is built once; every binary embeds these exact bytes, and the
+  # crates.io jobs package them into skillsarena-server.
   web:
     name: Build web app
     needs: [preflight, ci]
@@ -120,6 +158,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # The server embeds frontend/dist whenever it exists.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: web-dist
@@ -136,9 +175,9 @@ jobs:
       - if: matrix.zig
         run: |
           cargo install cargo-zigbuild --locked --version 0.24.1
-          cargo zigbuild --release --locked --target ${{ matrix.target }} -p skillsarena --features embedded-ui
+          cargo zigbuild --release --locked --target ${{ matrix.target }} -p skillsarena
       - if: "!matrix.zig"
-        run: cargo build --release --locked --target ${{ matrix.target }} -p skillsarena --features embedded-ui
+        run: cargo build --release --locked --target ${{ matrix.target }} -p skillsarena
       - name: Package (Unix)
         if: runner.os != 'Windows'
         run: |
@@ -300,9 +339,80 @@ jobs:
           VERSION: ${{ needs.preflight.outputs.version }}
         run: node packages/npm/smoke.mjs npm-dist "$VERSION"
 
+  # Homebrew, Scoop, winget and AUR manifests, rendered from the archives (so
+  # every checksum is of what ships) and validated against the official schemas.
+  packages:
+    name: Package manifests
+    needs: [preflight, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          # The five release archives only.
+          pattern: skillsarena-*-*
+          path: artifacts
+          merge-multiple: true
+      - name: Render Homebrew, Scoop, winget and AUR manifests from the archives
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: python3 packaging/render.py artifacts "$VERSION" package-manifests
+      - name: Validate them
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet jsonschema pyyaml
+          "$RUNNER_TEMP/venv/bin/python" packaging/validate.py package-manifests "$VERSION"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          # Not "skillsarena-*": those are attached to the GitHub release.
+          name: package-manifests
+          path: package-manifests
+          include-hidden-files: true # aur/.SRCINFO
+          retention-days: 14
+
+  # What would go to crates.io, packaged and verified (a publish --dry-run),
+  # once there are no git dependencies. Until then: a file-list sanity check
+  # that never fails the release.
+  crates-preflight:
+    name: crates.io dry run
+    needs: [preflight, web]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: web-dist
+          path: frontend/dist
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Package the crates
+        run: |
+          set -euo pipefail
+          git_deps=$(cargo metadata --format-version 1 --locked \
+            | jq -r '[.packages[] | select(.source != null and (.source|startswith("git+"))) | .name] | unique | join(", ")')
+          if [ -n "$git_deps" ]; then
+            echo "::notice::crates.io dry run skipped: git dependencies ($git_deps) can't be published to crates.io yet"
+            if [ -f scripts/prepare-crates.sh ]; then
+              bash scripts/prepare-crates.sh || echo "::warning::scripts/prepare-crates.sh failed"
+            fi
+            for crate in skillsarena-core skillsarena-runner skillsarena-server skillsarena; do
+              n=$(cargo package --list --allow-dirty --locked -p "$crate" | wc -l) \
+                && echo "$crate: $n files" \
+                || echo "::warning::cargo package --list -p $crate failed"
+            done
+            exit 0
+          fi
+          bash scripts/prepare-crates.sh
+          cargo publish --workspace --dry-run --locked --allow-dirty
+
   github-release:
     name: GitHub Release
-    needs: [preflight, build, verify-archives, npm-smoke]
+    needs: [preflight, build, verify-archives, npm-smoke, packages, crates-preflight]
+    if: needs.preflight.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -310,7 +420,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          # The five archives and their checksums; not npm-packages or web-dist.
+          # The five archives and their checksums; not npm-packages, web-dist
+          # or package-manifests.
           pattern: skillsarena-*
           path: artifacts
           merge-multiple: true
@@ -323,19 +434,23 @@ jobs:
         with:
           name: v${{ needs.preflight.outputs.version }}
           body_path: notes.md
+          # LICENSE is a source of the AUR package.
           files: |
             artifacts/*
             install.sh
-          prerelease: ${{ needs.preflight.outputs.prerelease == 'true' }}
+            LICENSE
+          prerelease: ${{ needs.preflight.outputs.stable != 'true' }}
 
   npm:
     name: Publish npm
     needs: [preflight, github-release]
-    if: needs.preflight.outputs.prerelease != 'true'
+    if: needs.preflight.outputs.publish == 'true' && needs.preflight.outputs.stable == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write # npm trusted publishing (OIDC) and provenance
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -356,12 +471,27 @@ jobs:
           name: npm-packages
           path: npm-dist
       - name: Publish the smoke-tested tarballs (platform packages, then the wrapper)
+        id: publish
         env:
           # Trusted publishing is tried first; this token is the fallback.
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           VERSION: ${{ needs.preflight.outputs.version }}
           PRIVATE_REPO: ${{ github.event.repository.private }}
         run: |
+          set -euo pipefail
+          # Without a token only trusted publishing is left, and npm can only
+          # trust packages that already exist.
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            missing=""
+            for name in $(jq -r '.packages[].name' npm-dist/manifest.json); do
+              curl -fsS -o /dev/null "https://registry.npmjs.org/${name/\//%2f}" || missing="$missing $name"
+            done
+            if [ -n "$missing" ]; then
+              echo "::warning::NPM_TOKEN isn't set and these packages aren't on npm yet, so nothing was published to npm:$missing (see CONTRIBUTING.md, Releasing)"
+              echo "published=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           # npm only signs provenance for public source repositories.
           if [ "$PRIVATE_REPO" = "true" ]; then
             echo "::warning::repository is private: publishing without --provenance"
@@ -369,10 +499,12 @@ jobs:
           else
             node packages/npm/publish.mjs publish npm-dist "$VERSION" --provenance
           fi
+          echo "published=true" >> "$GITHUB_OUTPUT"
 
   docker:
     name: Publish container image
     needs: [preflight, github-release]
+    if: needs.preflight.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -415,36 +547,265 @@ jobs:
           tags: ${{ steps.tags.outputs.tags }}
           labels: |
             org.opencontainers.image.source=https://github.com/agentskillspro/skillsarena
-            org.opencontainers.image.description=An arena for agent skills: practise, compete and publish SKILL.md skills on your own server.
+            org.opencontainers.image.description=An arena for agent skills: practise, compete and publish SKILL.md skills. Self-hostable.
             org.opencontainers.image.licenses=MIT
 
-  # After publishing: the registries serve what was tested above.
+  crates-io:
+    name: Publish crates
+    needs: [preflight, github-release]
+    if: needs.preflight.outputs.publish == 'true' && needs.preflight.outputs.stable == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+      - name: Publishable? (no git dependencies, token set)
+        id: gate
+        env:
+          TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          if cargo metadata --format-version 1 --locked \
+              | jq -e '[.packages[] | select(.source != null and (.source|startswith("git+")))] | length > 0' > /dev/null; then
+            echo "::warning::crates.io skipped: pruf-core isn't on crates.io yet; switch the dependency to a version and re-run"
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::CARGO_REGISTRY_TOKEN isn't set, so nothing was published to crates.io (see CONTRIBUTING.md, Releasing)"
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
+      # The same web app bytes the binaries embed.
+      - if: steps.gate.outputs.go == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: web-dist
+          path: frontend/dist
+      - name: Copy the web app and packs/core into skillsarena-server
+        if: steps.gate.outputs.go == 'true'
+        run: bash scripts/prepare-crates.sh
+      - name: Publish in dependency order (skip already-published)
+        id: publish
+        if: steps.gate.outputs.go == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          set -euo pipefail
+          for crate in skillsarena-core skillsarena-runner skillsarena-server skillsarena; do
+            status=$(curl -s -o /dev/null -w '%{http_code}' -A "skillsarena-release (github.com/agentskillspro/skillsarena)" \
+              "https://crates.io/api/v1/crates/$crate/$VERSION")
+            if [ "$status" = "200" ]; then
+              echo "$crate $VERSION already published, skipping"
+            else
+              # --allow-dirty: prepare-crates.sh added the untracked web app and packs.
+              cargo publish --locked --allow-dirty -p "$crate"
+            fi
+          done
+          echo "published=true" >> "$GITHUB_OUTPUT"
+
+  homebrew:
+    name: Update the Homebrew tap
+    needs: [preflight, packages, github-release]
+    if: needs.preflight.outputs.publish == 'true' && needs.preflight.outputs.stable == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: package-manifests
+          path: m
+      - name: Commit Formula/skillsarena.rb to agentskillspro/homebrew-tap
+        env:
+          TOKEN: ${{ secrets.PACKAGE_REPOS_TOKEN }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::PACKAGE_REPOS_TOKEN isn't set, so the Homebrew tap wasn't updated (see CONTRIBUTING.md, Releasing)"
+            exit 0
+          fi
+          set -euo pipefail
+          git clone "https://x-access-token:$TOKEN@github.com/agentskillspro/homebrew-tap.git" tap
+          mkdir -p tap/Formula
+          cp m/homebrew/Formula/skillsarena.rb tap/Formula/skillsarena.rb
+          cd tap
+          git config user.name "skillsarena release"
+          git config user.email "release@agentskillspro.com"
+          git add Formula/skillsarena.rb
+          git diff --cached --quiet && { echo "formula already at $VERSION"; exit 0; }
+          git commit -m "skillsarena $VERSION"
+          git push origin HEAD
+
+  scoop:
+    name: Update the Scoop bucket
+    needs: [preflight, packages, github-release]
+    if: needs.preflight.outputs.publish == 'true' && needs.preflight.outputs.stable == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: package-manifests
+          path: m
+      - name: Commit bucket/skillsarena.json to agentskillspro/scoop-bucket
+        env:
+          TOKEN: ${{ secrets.PACKAGE_REPOS_TOKEN }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::PACKAGE_REPOS_TOKEN isn't set, so the Scoop bucket wasn't updated (see CONTRIBUTING.md, Releasing)"
+            exit 0
+          fi
+          set -euo pipefail
+          git clone "https://x-access-token:$TOKEN@github.com/agentskillspro/scoop-bucket.git" bucket
+          mkdir -p bucket/bucket
+          cp m/scoop/bucket/skillsarena.json bucket/bucket/skillsarena.json
+          cd bucket
+          git config user.name "skillsarena release"
+          git config user.email "release@agentskillspro.com"
+          git add bucket/skillsarena.json
+          git diff --cached --quiet && { echo "manifest already at $VERSION"; exit 0; }
+          git commit -m "skillsarena $VERSION"
+          git push origin HEAD
+
+  winget:
+    name: Submit to winget
+    needs: [preflight, packages, github-release]
+    if: needs.preflight.outputs.publish == 'true' && needs.preflight.outputs.stable == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: package-manifests
+          path: m
+      # A pull request to microsoft/winget-pkgs from the token owner's fork,
+      # with the manifests rendered and validated above. Works for the first
+      # version and every update; winget's bots and moderators review it.
+      - name: Open a pull request to microsoft/winget-pkgs
+        env:
+          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::WINGET_TOKEN isn't set, so nothing was submitted to winget (see CONTRIBUTING.md, Releasing)"
+            exit 0
+          fi
+          set -euo pipefail
+          user=$(gh api user --jq .login)
+          gh repo fork microsoft/winget-pkgs --clone=false >/dev/null 2>&1 || true
+          gh repo sync "$user/winget-pkgs" --source microsoft/winget-pkgs --branch master
+          dir="manifests/a/AgentSkillsPro/skillsarena/$VERSION"
+          branch="skillsarena-$VERSION"
+          git clone --depth 1 --filter=blob:none --sparse "https://x-access-token:$GH_TOKEN@github.com/$user/winget-pkgs.git" wpkgs
+          cd wpkgs
+          git sparse-checkout set manifests/a/AgentSkillsPro
+          git checkout -b "$branch"
+          mkdir -p "$dir"
+          cp ../m/winget/"$dir"/* "$dir"/
+          git config user.name "skillsarena release"
+          git config user.email "release@agentskillspro.com"
+          git add "$dir"
+          git commit -m "New version: AgentSkillsPro.skillsarena version $VERSION"
+          git push -f origin "$branch"
+          gh pr create --repo microsoft/winget-pkgs --head "$user:$branch" --base master \
+            --title "New version: AgentSkillsPro.skillsarena version $VERSION" \
+            --body "skillsarena $VERSION: https://github.com/agentskillspro/skillsarena/releases/tag/v$VERSION. Manifests generated and schema-validated by skillsarena's release workflow." \
+            || echo "::notice::a pull request for $branch may already be open"
+
+  aur:
+    name: Publish skillsarena-bin to the AUR
+    needs: [preflight, packages, github-release]
+    if: needs.preflight.outputs.publish == 'true' && needs.preflight.outputs.stable == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: package-manifests
+          path: m
+      - name: Push PKGBUILD and .SRCINFO to aur.archlinux.org/skillsarena-bin
+        env:
+          AUR_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          if [ -z "$AUR_KEY" ]; then
+            echo "::warning::AUR_SSH_PRIVATE_KEY isn't set, so skillsarena-bin wasn't published to the AUR (see CONTRIBUTING.md, Releasing)"
+            exit 0
+          fi
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$AUR_KEY" > ~/.ssh/aur && chmod 600 ~/.ssh/aur
+          ssh-keyscan -t ed25519 aur.archlinux.org >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/aur -o IdentitiesOnly=yes"
+          git clone ssh://aur@aur.archlinux.org/skillsarena-bin.git aur
+          cp m/aur/PKGBUILD m/aur/.SRCINFO aur/
+          cd aur
+          git config user.name "skillsarena release"
+          git config user.email "release@agentskillspro.com"
+          git add PKGBUILD .SRCINFO
+          git diff --cached --quiet && { echo "skillsarena-bin already at $VERSION"; exit 0; }
+          git commit -m "skillsarena $VERSION"
+          git push origin HEAD:master
+
+  # After publishing: the registries serve what was tested above. Channels
+  # that were skipped (missing secret, crates.io blocked on pruf-core) are
+  # skipped here too.
   smoke:
-    name: Smoke test published packages
-    needs: [preflight, npm, docker]
+    name: Smoke test published packages (${{ matrix.os }})
+    needs: [preflight, npm, crates-io, homebrew, docker]
+    if: needs.preflight.outputs.publish == 'true' && needs.preflight.outputs.stable == 'true'
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
     steps:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: npx
         shell: bash
+        env:
+          PUBLISHED: ${{ needs.npm.outputs.published }}
         run: |
+          if [ "$PUBLISHED" != "true" ]; then
+            echo "::notice::npm wasn't published in this run; skipping"
+            exit 0
+          fi
+          out=""
           for _ in 1 2 3 4 5; do
-            out=$(npx -y "@agentskillspro/skillsarena@${{ needs.preflight.outputs.version }}" --version) && break
+            out=$(npx -y "@agentskillspro/skillsarena@$VERSION" --version) && break
             sleep 30
           done
           echo "$out"
-          echo "$out" | grep -q "${{ needs.preflight.outputs.version }}"
+          echo "$out" | grep -q "$VERSION"
       - name: install.sh
         if: runner.os != 'Windows'
         run: |
-          curl -fsSL "https://github.com/${{ github.repository }}/releases/download/v${{ needs.preflight.outputs.version }}/install.sh" \
-            | SKILLSARENA_VERSION="${{ needs.preflight.outputs.version }}" SKILLSARENA_INSTALL_DIR="$HOME/bin" sh
-          "$HOME/bin/skillsarena" --version
+          curl -fsSL "https://github.com/${{ github.repository }}/releases/download/v$VERSION/install.sh" \
+            | SKILLSARENA_VERSION="$VERSION" SKILLSARENA_INSTALL_DIR="$HOME/bin" sh
+          "$HOME/bin/skillsarena" --version | grep -q "$VERSION"
       - name: Container image
         if: runner.os == 'Linux'
-        run: docker run --rm "ghcr.io/agentskillspro/skillsarena:${{ needs.preflight.outputs.version }}" --version
+        run: docker run --rm "ghcr.io/agentskillspro/skillsarena:$VERSION" --version | grep -q "$VERSION"
+      - name: Homebrew
+        if: runner.os == 'macOS'
+        run: |
+          if ! curl -fsSL https://raw.githubusercontent.com/agentskillspro/homebrew-tap/HEAD/Formula/skillsarena.rb | grep -q "version \"$VERSION\""; then
+            echo "::warning::the tap doesn't have $VERSION (PACKAGE_REPOS_TOKEN unset?); skipping"
+            exit 0
+          fi
+          brew install agentskillspro/tap/skillsarena
+          skillsarena --version | grep -q "$VERSION"
+      - if: needs.crates-io.outputs.published == 'true'
+        uses: cargo-bins/cargo-binstall@4d49f1d1ac88532b821c23d8f99c7ead3753d536 # v1.29.0
+      - name: cargo binstall (the release binary, not a compile)
+        if: needs.crates-io.outputs.published == 'true'
+        shell: bash
+        run: |
+          cargo binstall --no-confirm --disable-strategies quick-install,compile --root "$RUNNER_TEMP/binstall" "skillsarena@$VERSION"
+          "$RUNNER_TEMP/binstall/bin/skillsarena" --version | grep -q "$VERSION"

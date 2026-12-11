@@ -46,7 +46,6 @@ axum = { version = "0.7", features = ["ws", "multipart"] }
 # The pruf engine: SKILL.md parsing, linting, token counts and skill routing.
 # Pinned to a commit on main; switch to `pruf-core = "=0.1.x"` once it is on crates.io.
 pruf-core = { git = "https://github.com/agentskillspro/pruf.git", rev = "7b06d265d132a26f007f64f33bcc8bca2a73fb6d" }
-pruf-harness = { git = "https://github.com/agentskillspro/pruf.git", rev = "7b06d265d132a26f007f64f33bcc8bca2a73fb6d" }
 
 # Internal crates
 skillsarena-core = { path = "crates/skillsarena-core", version = "0.1.0" }

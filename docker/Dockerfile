@@ -32,7 +32,7 @@ COPY --from=ui /src/frontend/dist ./frontend/dist
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p skillsarena --features embedded-ui \
+    cargo build --release --locked -p skillsarena \
  && cp target/release/skillsarena /usr/local/bin/skillsarena
 
 # ---------------------------------------------------------------- runtime

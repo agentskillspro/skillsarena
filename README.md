@@ -43,10 +43,19 @@ company's server with your SSO.
 
 ```sh
 npx @agentskillspro/skillsarena serve      # run without installing
+brew install agentskillspro/tap/skillsarena
 curl -fsSL https://github.com/agentskillspro/skillsarena/releases/latest/download/install.sh | sh
 docker run -p 127.0.0.1:8490:8490 -v skillsarena:/data ghcr.io/agentskillspro/skillsarena
-cargo install --locked --git https://github.com/agentskillspro/skillsarena skillsarena   # API and CLI; the web app comes with the builds above
 ```
+
+On Windows: `scoop bucket add agentskillspro https://github.com/agentskillspro/scoop-bucket`
+then `scoop install skillsarena`, or `winget install AgentSkillsPro.skillsarena`.
+On Arch: `yay -S skillsarena-bin`. From source: `cargo install --locked --git
+https://github.com/agentskillspro/skillsarena skillsarena` gives the CLI and API
+without the web app (the packaged builds above include it); `cargo install
+skillsarena` from crates.io, with the web app, follows once its pruf
+dependency is published there. Package managers carry releases from
+v0.1.0 on.
 
 Prebuilt binaries for Linux (static), macOS and Windows, with checksums,
 are on the [releases page](https://github.com/agentskillspro/skillsarena/releases).
