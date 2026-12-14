@@ -114,6 +114,14 @@ The format is in [docs/challenge-format.md](docs/challenge-format.md).
 - One logical change per commit.
 - No `Co-Authored-By:` AI trailers unless you've actually paired with a person of that name.
 
+## Finding something to work on
+
+Open work is on the [AgentSkillsPro roadmap board](https://github.com/orgs/agentskillspro/projects/1). Issues labelled `good first issue` are small and self-contained; `agent-ready` issues name the files and say exactly when the work is done (see [AGENTS.md](AGENTS.md)). Comment on an issue before you start so nobody duplicates the work. New challenges are welcome too: see "Adding a challenge" above.
+
+Every PR gets a maintainer review, and contributors are credited in the release notes. See the [AgentSkillsPro call for contributors](https://github.com/agentskillspro/.github/discussions/3) and the [Open Source Mentorship Programme](https://github.com/agentskillspro/.github/discussions/2) if you would like more structured help. Questions go to [Q&A](https://github.com/agentskillspro/skillsarena/discussions/categories/q-a).
+
+Please report security problems privately through the Security tab, "Report a vulnerability" (see [SECURITY.md](SECURITY.md)), not in a public issue.
+
 ## Releasing
 
 ### One-time setup
