@@ -112,7 +112,7 @@ The format is in [docs/challenge-format.md](docs/challenge-format.md).
 - Docs updated if the change is user-visible (README, `docs/`, the example
   config files, or the site at skillsarena-agentskillspro-com).
 - One logical change per commit.
-- No `Co-Authored-By:` AI trailers unless you've actually paired with a person of that name.
+- AI-assisted commits are welcome. A `Co-Authored-By:` trailer naming the assistant is fine, and you remain responsible for understanding and standing behind the change.
 
 ## Finding something to work on
 
