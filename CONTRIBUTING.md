@@ -155,6 +155,8 @@ too. To check the packages locally: build the web app, run the script, then
    internal crate versions under `[workspace.dependencies]`, then `cargo build`
    to update `Cargo.lock`.
 2. Move the `## [Unreleased]` notes in `CHANGELOG.md` under `## [X.Y.Z] - YYYY-MM-DD`.
+   That section becomes the GitHub release notes; without it the release
+   stops before anything is published.
 3. Dry run: Actions, Release, Run workflow (on any branch). It builds and
    tests everything that would ship, renders and validates the Homebrew,
    Scoop, winget and AUR manifests (the `package-manifests` artifact), and
