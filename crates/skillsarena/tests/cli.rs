@@ -113,6 +113,42 @@ fn lint_checks_budget() {
 }
 
 #[test]
+fn challenge_run_rejects_an_unknown_sandbox() {
+    bin()
+        .args([
+            "challenge",
+            "run",
+            "contact-card",
+            "--runner",
+            "agent",
+            "--sandbox",
+            "dokcer",
+        ])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("invalid value 'dokcer'"))
+        .stderr(predicate::str::contains("[possible values: none, docker]"));
+}
+
+#[test]
+fn sandbox_docker_is_ignored_without_agent_runner() {
+    bin()
+        .args([
+            "challenge",
+            "run",
+            "contact-card",
+            "--runner",
+            "fake",
+            "--sandbox",
+            "docker",
+            "--json",
+        ])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("ignored"));
+}
+
+#[test]
 fn llm_runner_needs_a_model() {
     bin()
         .args(["challenge", "run", "contact-card"])
