@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 Tracking changes towards 0.1.0.
 
+### Fixed
+
+- challenge validate rejects empty routing prompts and prompts listed as both should and shouldn't trigger (#67).
+
 ### Changed
 
 - docs: runner.prefer and command graders are described consistently (#68).
