@@ -336,7 +336,7 @@ pub fn evaluate(spec: &GraderSpec, artifacts: &Artifacts) -> Option<GraderOutcom
                 Ok(doc) => {
                     let errors: Vec<String> = validator
                         .iter_errors(&doc)
-                        .map(|e| format!("{} {}", e.instance_path, e))
+                        .map(|e| format!("{} {}", e.instance_path(), e))
                         .take(3)
                         .collect();
                     if errors.is_empty() {
