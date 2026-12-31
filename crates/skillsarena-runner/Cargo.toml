@@ -8,13 +8,15 @@ authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 documentation.workspace = true
-publish = false
+readme = "README.md"
+keywords.workspace = true
+categories = ["development-tools"]
+exclude = ["tests/"]
 description = "Runs agent skills against skillsarena challenges: model API and sandboxed agent CLI runners, the LLM judge and routing checks."
 
 [dependencies]
 skillsarena-core.workspace = true
 pruf-core.workspace = true
-pruf-harness.workspace = true
 async-trait.workspace = true
 tokio.workspace = true
 reqwest.workspace = true

@@ -131,7 +131,7 @@ pub async fn logout(a: LogoutArgs) -> Result<ExitCode> {
     if saved.created_by_login {
         let c = Client::new(&base, Some(saved.token))?;
         // Revoke the key this login created; never someone else's.
-        if let Err(e) = c.post("/v1/auth/logout", &serde_json::json!({})).await {
+        if let Err(e) = revoke_own_key(&c).await {
             eprintln!(
                 "{} couldn't revoke the key on the server ({e}); it's removed locally",
                 ui::yellow("note:")
@@ -146,13 +146,50 @@ pub async fn logout(a: LogoutArgs) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-pub async fn whoami(url: Option<String>) -> Result<ExitCode> {
-    let c = Client::instance(url.as_deref())?;
+/// Revoke the API key `c` authenticates with. AgentSkillsPro's
+/// `POST /v1/auth/logout` only ends browser sessions, so a key is revoked by
+/// id (`DELETE /v1/auth/keys/:id`, the id being the session's `session_id`);
+/// skillsarena instances support the same route.
+async fn revoke_own_key(c: &Client) -> Result<()> {
+    let me = c.get("/v1/auth/session").await?;
+    match (me["principal"].as_str(), me["session_id"].as_str()) {
+        (Some("api_key"), Some(id)) => c.delete(&format!("/v1/auth/keys/{id}")).await,
+        _ => c
+            .post("/v1/auth/logout", &serde_json::json!({}))
+            .await
+            .map(|_| ()),
+    }
+}
+
+pub async fn whoami(url: Option<String>, asp: bool) -> Result<ExitCode> {
+    let c = if asp {
+        Client::asp()?
+    } else {
+        Client::instance(url.as_deref())?
+    };
     if c.token.is_none() {
-        println!("not logged in to {} (run `skillsarena login`)", c.base);
+        let how = if asp {
+            "skillsarena login --asp"
+        } else {
+            "skillsarena login"
+        };
+        println!("not logged in to {} (run `{how}`)", c.base);
         return Ok(ExitCode::from(1));
     }
     let me = c.get("/v1/auth/session").await?;
+    if asp {
+        // AgentSkillsPro has no handles: show the account and workspace.
+        println!(
+            "{}  {}",
+            me["email"].as_str().unwrap_or("(a workspace key)"),
+            ui::dim(&format!(
+                "{} · workspace {}",
+                c.base,
+                me["workspace_id"].as_str().unwrap_or("?")
+            ))
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
     println!(
         "@{}  {}  {}",
         me["handle"].as_str().unwrap_or("?"),

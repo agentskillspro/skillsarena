@@ -1,7 +1,7 @@
 # Release image: wraps the static binaries the release workflow already built
 # (dist/<arch>/skillsarena, with the web app embedded), so the image runs
 # byte-for-byte the released binary. For a build from source, use docker/Dockerfile.
-FROM docker:28-cli AS dockercli
+FROM docker:29-cli AS dockercli
 
 FROM debian:bookworm-slim
 ARG TARGETARCH

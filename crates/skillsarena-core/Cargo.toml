@@ -8,7 +8,10 @@ authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
 documentation.workspace = true
-publish = false
+readme = "README.md"
+keywords.workspace = true
+categories = ["development-tools"]
+exclude = ["tests/"]
 description = "The skillsarena engine: challenge format, graders, scoring, ratings and skill bundles. No network, no async runtime."
 
 [dependencies]

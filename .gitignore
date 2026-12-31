@@ -10,3 +10,7 @@ frontend/dist/
 packages/npm/skillsarena/dist/
 npm-dist/
 /dist/
+
+# Copied in by scripts/prepare-crates.sh for crates.io packages.
+/crates/skillsarena-server/packs/
+/crates/skillsarena-server/ui-dist/
