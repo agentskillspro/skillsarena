@@ -13,7 +13,7 @@
 # is a git dependency (github.com/agentskillspro/pruf) until it's on crates.io.
 
 # ---------------------------------------------------------------- web app
-FROM node:22-bookworm-slim AS ui
+FROM node:26-bookworm-slim AS ui
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -32,7 +32,7 @@ COPY --from=ui /src/frontend/dist ./frontend/dist
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p skillsarena --features embedded-ui \
+    cargo build --release --locked -p skillsarena \
  && cp target/release/skillsarena /usr/local/bin/skillsarena
 
 # ---------------------------------------------------------------- runtime

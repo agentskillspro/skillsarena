@@ -15,6 +15,13 @@ pub mod budget;
 pub mod challenges;
 pub mod config;
 pub mod db;
+
+/// Files compiled into the binary by `build.rs`: the built-in challenge pack
+/// and, when it was built, the web app.
+pub mod embedded {
+    include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
+}
+
 pub mod error;
 pub mod gateway;
 pub mod jobs;

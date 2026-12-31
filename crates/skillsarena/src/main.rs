@@ -55,6 +55,9 @@ enum Command {
     Whoami {
         #[arg(long, env = "SKILLSARENA_URL")]
         url: Option<String>,
+        /// Your AgentSkillsPro account instead
+        #[arg(long, conflicts_with = "url")]
+        asp: bool,
     },
     /// Publish a skill under your account (or to AgentSkillsPro with --to agentskillspro)
     Publish(commands::publish::Args),
@@ -79,7 +82,7 @@ async fn main() -> ExitCode {
         } => commands::lint::run(path, challenge, json),
         Command::Login(a) => commands::account::login(a).await,
         Command::Logout(a) => commands::account::logout(a).await,
-        Command::Whoami { url } => commands::account::whoami(url).await,
+        Command::Whoami { url, asp } => commands::account::whoami(url, asp).await,
         Command::Publish(a) => commands::publish::run(a).await,
         Command::Install(a) => commands::install::run(a).await,
         Command::Admin(c) => commands::admin::run(c).await,

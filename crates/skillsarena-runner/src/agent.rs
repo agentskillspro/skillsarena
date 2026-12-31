@@ -150,6 +150,56 @@ fn snapshot(root: &Path) -> BTreeMap<String, Vec<u8>> {
     out
 }
 
+/// What a Claude Code run said about the skill. Adapted from pruf-harness's
+/// Claude Code adapter (MIT, github.com/agentskillspro/pruf), kept here so
+/// skillsarena depends only on pruf-core.
+#[derive(Debug, Default, Clone, PartialEq)]
+struct StreamOutcome {
+    /// Skills Claude invoked, in order.
+    invoked: Vec<String>,
+    /// The final reply.
+    text: String,
+    is_error: bool,
+}
+
+impl StreamOutcome {
+    /// Did the agent invoke this skill? Plugin skills are namespaced
+    /// (`plugin:skill`).
+    fn fired(&self, name: &str) -> bool {
+        self.invoked
+            .iter()
+            .any(|s| s == name || s.rsplit(':').next() == Some(name))
+    }
+}
+
+/// Parse `claude -p --output-format stream-json --verbose` output.
+fn parse_stream(stdout: &str) -> StreamOutcome {
+    let mut out = StreamOutcome::default();
+    for line in stdout.lines() {
+        let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        match event["type"].as_str() {
+            Some("assistant") => {
+                for block in event["message"]["content"].as_array().into_iter().flatten() {
+                    if block["type"] == "tool_use"
+                        && block["name"] == "Skill"
+                        && let Some(s) = block["input"]["skill"].as_str()
+                    {
+                        out.invoked.push(s.to_string());
+                    }
+                }
+            }
+            Some("result") => {
+                out.text = event["result"].as_str().unwrap_or_default().to_string();
+                out.is_error = event["is_error"].as_bool().unwrap_or(false);
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 /// `(input, output)` tokens from Claude Code's final `result` event.
 fn usage(stdout: &str) -> (u64, u64) {
     for line in stdout.lines().rev() {
@@ -282,8 +332,7 @@ impl Runner for AgentCliRunner {
                 timeout.as_secs()
             ));
         }
-        let outcome =
-            pruf_harness::adapters::claude_code::parse_stream(&out.stdout, &ctx.skill.name);
+        let outcome = parse_stream(&out.stdout);
         let (mut tin, mut tout) = usage(&out.stdout);
         if let Some((min, mout)) = metered {
             tin = tin.max(min);
@@ -390,6 +439,21 @@ mod tests {
         assert!(joined.contains("--allowedTools Read,Write,Skill"));
         assert!(joined.contains("--setting-sources project"));
         assert!(joined.ends_with("--model claude-opus-5-5 -- do it"));
+    }
+
+    #[test]
+    fn parses_the_stream() {
+        let s = concat!(
+            "{\"type\":\"system\",\"subtype\":\"init\",\"skills\":[\"greeting\"]}\n",
+            "not json\n",
+            "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Skill\",\"input\":{\"skill\":\"plugin:greeting\"}}]}}\n",
+            "{\"type\":\"result\",\"is_error\":false,\"result\":\"done\"}\n",
+        );
+        let o = parse_stream(s);
+        assert!(o.fired("greeting"));
+        assert!(!o.fired("other"));
+        assert_eq!(o.text, "done");
+        assert!(!o.is_error);
     }
 
     #[test]

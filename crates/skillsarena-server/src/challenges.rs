@@ -3,15 +3,10 @@
 //! reported to admins and skipped; they never stop the server.
 
 use crate::db::{self, Pool};
-use rust_embed::RustEmbed;
 use serde::Serialize;
 use skillsarena_core::challenge::{self, Challenge, Mode, ValidationReport};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-
-#[derive(RustEmbed)]
-#[folder = "../../packs/core"]
-struct CorePack;
 
 /// Everything loaded, with problems.
 #[derive(Debug, Default)]
@@ -34,8 +29,9 @@ impl Challenges {
     pub fn load(dirs: &[PathBuf], builtin: bool) -> Self {
         let mut packs = Vec::new();
         if builtin {
-            let files = CorePack::iter()
-                .filter_map(|p| CorePack::get(&p).map(|f| (p.to_string(), f.data.into_owned())));
+            let files = crate::embedded::CORE_PACK
+                .iter()
+                .map(|(p, b)| (p.to_string(), b.to_vec()));
             packs.push(challenge::load_pack_files("core", files));
         }
         for dir in dirs {
