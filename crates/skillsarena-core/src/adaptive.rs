@@ -6,7 +6,7 @@
 //! near the edge of the player's ability (about 60% mastery), with a bonus for
 //! competencies we know little about.
 
-use rand::Rng;
+use rand::RngExt;
 use serde::{Deserialize, Serialize};
 
 /// A player's belief state for one competency.
@@ -54,19 +54,19 @@ impl CompetencyState {
         self.attempts += 1;
     }
 
-    pub fn sample<R: Rng>(&self, rng: &mut R) -> f64 {
+    pub fn sample<R: RngExt>(&self, rng: &mut R) -> f64 {
         sample_beta(rng, self.alpha, self.beta)
     }
 }
 
-fn sample_beta<R: Rng>(rng: &mut R, alpha: f64, beta: f64) -> f64 {
+fn sample_beta<R: RngExt>(rng: &mut R, alpha: f64, beta: f64) -> f64 {
     let x = sample_gamma(rng, alpha);
     let y = sample_gamma(rng, beta);
     if x + y == 0.0 { 0.5 } else { x / (x + y) }
 }
 
 /// Marsaglia–Tsang.
-fn sample_gamma<R: Rng>(rng: &mut R, shape: f64) -> f64 {
+fn sample_gamma<R: RngExt>(rng: &mut R, shape: f64) -> f64 {
     if shape < 1.0 {
         let u: f64 = rng.random();
         return sample_gamma(rng, shape + 1.0) * u.powf(1.0 / shape);
@@ -97,7 +97,7 @@ pub struct Candidate {
 }
 
 /// Pick the next challenge. `recent` ids are skipped (unless that leaves nothing).
-pub fn next_challenge<'a, R: Rng>(
+pub fn next_challenge<'a, R: RngExt>(
     rng: &mut R,
     states: &[CompetencyState],
     candidates: &'a [Candidate],
