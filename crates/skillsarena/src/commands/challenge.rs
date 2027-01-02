@@ -44,6 +44,38 @@ pub enum Cmd {
     Run(RunArgs),
 }
 
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunnerArg {
+    Llm,
+    Agent,
+    Fake,
+}
+
+impl std::fmt::Display for RunnerArg {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            RunnerArg::Llm => "llm",
+            RunnerArg::Agent => "agent",
+            RunnerArg::Fake => "fake",
+        })
+    }
+}
+
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SandboxArg {
+    None,
+    Docker,
+}
+
+impl std::fmt::Display for SandboxArg {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            SandboxArg::None => "none",
+            SandboxArg::Docker => "docker",
+        })
+    }
+}
+
 #[derive(clap::Args)]
 pub struct RunArgs {
     /// Challenge id (`core/csv-dates`) or a challenge folder
@@ -52,8 +84,8 @@ pub struct RunArgs {
     #[arg(long, short)]
     skill: Option<PathBuf>,
     /// llm (model API), agent (Claude Code), or fake (offline, for demos and CI)
-    #[arg(long, default_value = "llm")]
-    runner: String,
+    #[arg(long, value_enum, default_value_t = RunnerArg::Llm)]
+    runner: RunnerArg,
     /// Model as provider/model (default SKILLSARENA_LLM)
     #[arg(long, env = "SKILLSARENA_LLM")]
     model: Option<String>,
@@ -64,8 +96,8 @@ pub struct RunArgs {
     #[arg(long, env = "SKILLSARENA_JUDGE")]
     judge: Option<String>,
     /// Agent runner sandbox: none (your machine) or docker
-    #[arg(long, default_value = "none")]
-    sandbox: String,
+    #[arg(long, value_enum, default_value_t = SandboxArg::None)]
+    sandbox: SandboxArg,
     /// Runs per task
     #[arg(long, default_value_t = 1)]
     samples: u32,
@@ -330,6 +362,12 @@ fn model(spec: &str, base_url: Option<String>) -> Result<Arc<dyn LlmClient>> {
 }
 
 async fn run_one(a: RunArgs) -> Result<ExitCode> {
+    if a.runner != RunnerArg::Agent && a.sandbox == SandboxArg::Docker {
+        eprintln!(
+            "{} --sandbox docker is ignored unless --runner agent",
+            ui::yellow("warning:")
+        );
+    }
     let c = find_challenge(&a.challenge, &a.dirs)?;
     let skill = match &a.skill {
         Some(p) => {
@@ -355,18 +393,18 @@ async fn run_one(a: RunArgs) -> Result<ExitCode> {
     };
 
     let mut runners = Runners::default();
-    let force = match a.runner.as_str() {
-        "fake" => {
+    let force = match a.runner {
+        RunnerArg::Fake => {
             let m: Arc<dyn LlmClient> = Arc::new(FakeLlm::named("demo"));
             runners.llm = Some(Arc::new(LlmApiRunner::new(m.clone())));
             runners.judge = Some(Arc::new(Judge::new(m.clone())));
             runners.router = Some(m);
             Some(RunnerKind::Llm)
         }
-        "llm" | "agent" => {
+        RunnerArg::Llm | RunnerArg::Agent => {
             let spec = a.model.clone().unwrap_or_default();
             let judge_spec = a.judge.clone().or(a.model.clone());
-            if a.runner == "llm" {
+            if a.runner == RunnerArg::Llm {
                 if spec.is_empty() {
                     bail!(
                         "which model? Pass --model anthropic/claude-opus-5-5 (or set SKILLSARENA_LLM). For an offline try, use --runner fake"
@@ -381,20 +419,19 @@ async fn run_one(a: RunArgs) -> Result<ExitCode> {
                 runners.judge = Some(Arc::new(Judge::new(jm.clone())));
                 runners.router.get_or_insert(jm);
             }
-            if a.runner == "agent" {
-                let sandbox = match a.sandbox.as_str() {
-                    "none" => {
+            if a.runner == RunnerArg::Agent {
+                let sandbox = match a.sandbox {
+                    SandboxArg::None => {
                         eprintln!(
                             "{} running Claude Code directly on this machine (--sandbox docker to isolate it)",
                             ui::yellow("note:")
                         );
                         Sandbox::None
                     }
-                    "docker" => Sandbox::Docker(DockerSandbox {
+                    SandboxArg::Docker => Sandbox::Docker(DockerSandbox {
                         network: "bridge".into(),
                         ..Default::default()
                     }),
-                    other => bail!("unknown sandbox `{other}`"),
                 };
                 let env: Vec<(String, String)> = ["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"]
                     .iter()
@@ -416,7 +453,6 @@ async fn run_one(a: RunArgs) -> Result<ExitCode> {
                 Some(RunnerKind::Llm)
             }
         }
-        other => bail!("unknown runner `{other}`: use llm, agent or fake"),
     };
 
     if !a.json {

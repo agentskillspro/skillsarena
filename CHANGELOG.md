@@ -14,6 +14,8 @@ Tracking changes towards 0.1.0.
 
 ### Changed
 
+- challenge run validates --runner and --sandbox up front and lists their values in --help (#69).
+
 - docs: runner.prefer and command graders are described consistently (#68).
 - **Prompt Arena is now skillsarena**, an AgentSkillsPro tool for agent skills (`SKILL.md`) instead of one-off prompts. It is a rewrite: players write skills, not prompts, and each run is graded by checks on real tasks instead of a hidden answer. The repository is a Cargo workspace (`skillsarena-core`, `skillsarena-runner`, `skillsarena-server`, `skillsarena`) that builds one binary, `skillsarena`. The npm package is `@agentskillspro/skillsarena` and the image is `ghcr.io/agentskillspro/skillsarena`.
 - Settings are `SKILLSARENA_*` environment variables or `skillsarena.toml`; the old `DATABASE_URL`, `LLM_PROVIDER`, `JWT_SECRET`, `SERVER_HOST` and `SERVER_PORT` are gone. The default port is 8490.
