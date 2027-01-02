@@ -2,7 +2,7 @@
 //! when `SKILLSARENA_DATABASE_URL` says so. One set of portable migrations
 //! serves both.
 
-use rand::Rng;
+use rand::RngExt;
 use sha2::{Digest, Sha256};
 use sqlx::any::{AnyConnectOptions, AnyPoolOptions};
 use sqlx::{AnyPool, ConnectOptions, Executor};
