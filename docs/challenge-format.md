@@ -209,7 +209,9 @@ routing:
 - The routing score is the share of correct prompts.
 - At least one of the two prompt lists must be non-empty, and every
   distractor must be a SKILL.md (or folder with one) in the challenge
-  folder. `should_not_trigger` without distractors is a warning.
+  folder. A prompt must not be empty or whitespace-only, and the same prompt
+  can't be in both lists. `should_not_trigger` without distractors is a
+  warning.
 - A skill named the same as a distractor makes the routing check fail, and
   so the run is void: a player can't win routing by copying a competitor's
   name.
@@ -282,7 +284,9 @@ Errors:
 - A scoring weight is outside 0 to 1, or `correctness` is 0.
 - `starter` isn't a SKILL.md in the folder, wouldn't load (pruf lint), or is
   over `budget.skill_tokens`.
-- `routing` has no prompts, or a distractor isn't a SKILL.md in the folder.
+- `routing` has no prompts, an empty prompt, a prompt in both
+  `should_trigger` and `should_not_trigger`, or a distractor that isn't a
+  SKILL.md in the folder.
 - No tasks; duplicate task ids; an empty prompt; a weight of 0 or less; a
   task file that's missing, over 512 KB, or outside the folder; a task with
   no graders, or with no required grader.

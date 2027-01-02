@@ -145,6 +145,28 @@ pub fn validate(c: &Challenge) -> ValidationReport {
                 "routing needs should_trigger and/or should_not_trigger prompts",
             );
         }
+        for (i, prompt) in routing.should_trigger.iter().enumerate() {
+            if prompt.trim().is_empty() {
+                r.err(
+                    format!("routing.should_trigger[{i}]"),
+                    "the prompt is empty",
+                );
+            }
+            if routing.should_not_trigger.iter().any(|p| p == prompt) {
+                r.err(
+                    format!("routing.should_trigger[{i}]"),
+                    "a prompt can't be in both should_trigger and should_not_trigger",
+                );
+            }
+        }
+        for (i, prompt) in routing.should_not_trigger.iter().enumerate() {
+            if prompt.trim().is_empty() {
+                r.err(
+                    format!("routing.should_not_trigger[{i}]"),
+                    "the prompt is empty",
+                );
+            }
+        }
         let found = c.distractor_skills();
         for (i, d) in routing.distractors.iter().enumerate() {
             if !found.iter().any(|(p, _)| p == d) {
@@ -404,6 +426,32 @@ mod tests {
         ));
         assert!(
             r.errors.iter().any(|p| p.message.contains("agent runner")),
+            "{:?}",
+            r.errors
+        );
+    }
+
+    #[test]
+    fn routing_rejects_empty_and_duplicate_prompts() {
+        let md = OK.replace(
+            "tasks:",
+            "routing:\n  should_trigger:\n    - draft a reply\n    - '   '\n  should_not_trigger:\n    - draft a reply\n\ntasks:",
+        );
+        let r = validate(&load(
+            &md,
+            &[("starter/SKILL.md", STARTER), ("fixtures/in.txt", "x")],
+        ));
+        assert!(
+            r.errors
+                .iter()
+                .any(|p| p.at == "routing.should_trigger[1]" && p.message == "the prompt is empty"),
+            "{:?}",
+            r.errors
+        );
+        assert!(
+            r.errors.iter().any(|p| p
+                .message
+                .contains("can't be in both should_trigger and should_not_trigger")),
             "{:?}",
             r.errors
         );
